@@ -105,8 +105,12 @@ impl DeviceTreeBackend {
     fn status_enabled(status: Option<&[u8]>) -> bool {
         match status {
             None => true,
-            Some(b"okay\\0" | b"ok\\0" | b"okay" | b"ok") => true,
-            Some(_) => false,
+            Some(value) => {
+                value == b"okay\\0"
+                    || value == b"ok\\0"
+                    || value == b"okay"
+                    || value == b"ok"
+            }
         }
     }
 
@@ -184,14 +188,14 @@ mod tests {
     #[test]
     fn treats_missing_and_valid_status_as_enabled() {
         assert!(DeviceTreeBackend::status_enabled(None));
-        assert!(DeviceTreeBackend::status_enabled(Some(b"okay\\0")));
-        assert!(DeviceTreeBackend::status_enabled(Some(b"ok\\0")));
+        assert!(DeviceTreeBackend::status_enabled(Some(&b"okay\\0"[..])));
+        assert!(DeviceTreeBackend::status_enabled(Some(&b"ok\\0"[..])));
     }
 
     #[test]
     fn treats_disabled_or_malformed_status_as_not_enabled() {
-        assert!(!DeviceTreeBackend::status_enabled(Some(b"disabled\\0")));
-        assert!(!DeviceTreeBackend::status_enabled(Some(b"broken")));
+        assert!(!DeviceTreeBackend::status_enabled(Some(&b"disabled\\0"[..])));
+        assert!(!DeviceTreeBackend::status_enabled(Some(&b"broken"[..])));
     }
 
     #[test]
