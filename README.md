@@ -1,13 +1,15 @@
 # Base
 
-Repository containing various system daemons, that are considered fundamental for the OS.
+Repository containing fundamental userspace system components and device drivers for Redox OS.
+
+The canonical source for Redox userspace drivers is this repository. Driver code lives in the `drivers/` directory below; that directory is part of this repository, not a standalone repository. The former standalone `redox-os/drivers` repository is archived and must not be used as the current development location.
 
 You can see what each component does in the following list:
 
 - audiod : Daemon used to process the sound drivers audio
 - bootstrap : First code that the kernel executes, responsible for spawning the init daemon
 - daemon : Redox daemon library
-- drivers
+- drivers : Userspace device drivers and shared driver libraries (see [drivers/README.md](drivers/README.md))
 - init : Daemon used to start most system components and programs
 - initfs : Filesystem with the necessary system components to run RedoxFS
 - ipcd : Daemon used for inter-process communication
@@ -25,7 +27,7 @@ To learn how to contribute you need to read the following document:
 
 - [CONTRIBUTING.md](https://gitlab.redox-os.org/redox-os/redox/-/blob/master/CONTRIBUTING.md)
 
-If you want to contribute to drivers read its [README](drivers/README.md)
+For driver contributions, read the [drivers contribution and architecture guide](drivers/README.md). Make changes in this repository under `drivers/`; do not use the archived standalone `redox-os/drivers` repository.
 
 ## Development
 
