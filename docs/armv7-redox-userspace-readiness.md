@@ -1,8 +1,8 @@
 # 🌈 Redox ARMv7 userspace readiness audit
 
-**Review date:** 2026-12-12  
+**Review date:** 2026-12-13  
 **Repository:** `danimesq/base`  
-**Reviewed revision:** `d3922d7d64028ac798a7f8a639f85d20dadfd645`  
+**Reviewed revision:** `66d4237f407f9c00fdeccc80c3d5fc139d9977bd` (HWD DTB inventory update)  
 **Purpose:** record the userspace-side work still required after the ARMv7 bootloader/kernel handoff work. This is an inspection report, not an implementation.
 
 ## 🌈 Executive summary
@@ -25,12 +25,26 @@ The most important integration boundary is storage. The existing VirtIO block dr
 
 ### 2. Device Tree and hardware discovery
 
-- `drivers/hwd/src/backend/devicetree.rs` reads `/scheme/kernel.dtb`, parses the Device Tree and enumerates/logs nodes and their `compatible` properties.
+- `drivers/hwd/src/backend/devicetree.rs` reads `/scheme/kernel.dtb`, parses the Device Tree and enumerates nodes and `compatible` properties. The 2026-12-13 update also logs raw `reg`, interrupt, clock, reset, pinctrl, status, DMA-range, PHY and address/size-cell properties, preserving provider arguments as big-endian cells rather than guessing their meaning.
+- This is an observability/inventory step only. HWD still does not resolve all clock/reset/pinctrl providers, initialize H3 hardware, or automatically launch all DT-matched drivers.
 - The inspected HWD entry point still contains TODOs around locating PCI/XHCI devices and starting drivers from ACPI and Device Tree.
-- `drivers/storage/bcm2835-sdhcid` is a concrete, board-specific example: it searches for `brcm,bcm2835-sdhci`, reads `reg`, translates `/soc/ranges`, and maps the physical region as device memory.
+- `drivers/storage/bcm2835-sdhcid` is a concrete, board-specific example: it searches for `brcm,bcm2835-sdhci`, reads `reg`, translates `/soc/ranges`, maps the physical region as device memory, and exposes storage through `driver-block`.
+- The standalone upstream `redox-os/drivers` repository is archived; the active driver workspace in this fork is part of `danimesq/base`. The native H3 MMC daemon belongs under `drivers/storage/sunxi-mmc/`, with Cargo workspace, initfs and service wiring in this repository.
 
 **Implication:** DTB parsing exists, but it should not be mistaken for a complete generic ARM device-discovery and driver-start pipeline. A QEMU `virt` target needs its own DT-driven discovery path for the devices it actually exposes.
 
+### 🌈 2.1 Allwinner H3 / Orange Pi PC bring-up boundary
+
+The H3/Orange Pi PC path is separate from the generic QEMU ARM `virt` path:
+
+- QEMU's `orangepi-pc` model emulates H3 peripherals (UART, GIC, timer, MMC, EMAC, USB, CCU and TWI), but does not synthesize the guest FDT used by the Redox handoff.
+- The bootloader CI captures the control FDT compiled by U-Boot `orangepi_pc_defconfig` (`sun8i-h3-orangepi-pc.dts`). This is not the post-fixup runtime FDT; that must be captured when the future H3 kernel handoff actually passes control to Redox.
+- The Orange Pi PC control tree describes UART0 as `snps,dw-apb-uart` at `0x01c28000`, with 32-bit registers, a 4-byte register stride, CCU clock/reset dependencies, and PA4/PA5 pinmux. HWD inventory now makes these bindings observable, but no H3 CCU/PIO daemon or clock resolver is claimed.
+- The tree declares the ARM architected timer `arm,armv7-timer`; the kernel's ARMv7 timer implementation selects the non-secure physical interrupt at index 1. The SoC also has a separate Allwinner PIT at `0x01c20c00`.
+- The U-Boot CI test proves U-Boot SD reads only. It does not prove a native Redox MMC driver or RedoxFS reads via Redox block scheme.
+- The first native MMC implementation should be PIO-based and live in `drivers/storage/sunxi-mmc/`. This avoids depending on the still-undefined ARMv7 DMA/cache-coherency policy in `drivers/common/src/dma.rs`.
+
+Do not treat QEMU's device inventory as proof that Redox drivers are implemented or that the Orange Pi One has identical RAM, DTB fixups, regulators, pin routing or PHY wiring.
 ### 3. VirtIO transport
 
 - `drivers/virtio-core` provides reusable VirtIO abstractions, including feature negotiation, split virtqueues and DMA-related support.
