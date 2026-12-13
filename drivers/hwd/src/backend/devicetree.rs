@@ -117,8 +117,8 @@ impl DeviceTreeBackend {
     fn dump(node: FdtNode<'_>, level: usize, parent_enabled: bool) {
         let status = node.raw_property("status").map(|property| property.value);
         let enabled = parent_enabled && Self::status_enabled(status);
+        let indent = "  ".repeat(level);
         if enabled {
-            let indent = "  ".repeat(level);
             let mut line = String::new();
             write!(line, "{}{}", indent, node.name()).unwrap();
 
@@ -139,6 +139,12 @@ impl DeviceTreeBackend {
                     log::info!("{indent}  {name} = {value}");
                 }
             }
+        } else if let Some(status) = node.raw_property("status") {
+            log::info!(
+                "{indent}{} [status={}]",
+                node.name(),
+                Self::format_property(&status.value, true)
+            );
         }
 
         for child in node.children() {
