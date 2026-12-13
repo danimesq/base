@@ -42,6 +42,11 @@ const INVENTORY_PROPERTIES: &[(&str, bool)] = &[
     ("phy-mode", true),
     ("phys", false),
     ("phy-names", true),
+    ("pins", true),
+    ("function", true),
+    ("drive-strength", false),
+    ("bias-pull-up", false),
+    ("bias-pull-down", false),
 ];
 
 pub struct DeviceTreeBackend {
@@ -94,31 +99,46 @@ impl DeviceTreeBackend {
             .join(" ")
     }
 
-    fn dump(node: FdtNode<'_>, level: usize) {
-        let indent = "  ".repeat(level);
-        let mut line = String::new();
-        write!(line, "{}{}", indent, node.name()).unwrap();
-
-        if let Some(compatible) = node.property::<Compatible>() {
-            line.push(':');
-            for id in compatible.all() {
-                line.push(' ');
-                line.push_str(id);
-            }
+    /// A missing status means enabled in Device Tree. Unknown/malformed
+    /// status strings fail closed so HWD does not advertise disabled nodes as
+    /// active hardware.
+    fn status_enabled(status: Option<&[u8]>) -> bool {
+        match status {
+            None => true,
+            Some(b"okay\\0" | b"ok\\0" | b"okay" | b"ok") => true,
+            Some(_) => false,
         }
-        log::debug!("{line}");
+    }
 
-        // Keep resource and dependency values visible without trying to
-        // enable a device or decode controller-specific phandle arguments.
-        for (name, is_string) in INVENTORY_PROPERTIES {
-            if let Some(property) = node.raw_property(name) {
-                let value = Self::format_property(&property.value, *is_string);
-                log::debug!("{indent}  {name} = {value}");
+    fn dump(node: FdtNode<'_>, level: usize, parent_enabled: bool) {
+        let status = node.raw_property("status").map(|property| property.value);
+        let enabled = parent_enabled && Self::status_enabled(status);
+        if enabled {
+            let indent = "  ".repeat(level);
+            let mut line = String::new();
+            write!(line, "{}{}", indent, node.name()).unwrap();
+
+            if let Some(compatible) = node.property::<Compatible>() {
+                line.push(':');
+                for id in compatible.all() {
+                    line.push(' ');
+                    line.push_str(id);
+                }
+            }
+            log::info!("{line}");
+
+            // Keep resource and dependency values visible without trying to
+            // enable a device or decode controller-specific phandle arguments.
+            for (name, is_string) in INVENTORY_PROPERTIES {
+                if let Some(property) = node.raw_property(name) {
+                    let value = Self::format_property(&property.value, *is_string);
+                    log::info!("{indent}  {name} = {value}");
+                }
             }
         }
 
         for child in node.children() {
-            Self::dump(child, level + 1);
+            Self::dump(child, level + 1, enabled);
         }
     }
 }
@@ -152,7 +172,7 @@ impl Backend for DeviceTreeBackend {
             );
         }
 
-        Self::dump(root, 0);
+        Self::dump(root, 0, true);
         Ok(())
     }
 }
@@ -160,6 +180,19 @@ impl Backend for DeviceTreeBackend {
 #[cfg(test)]
 mod tests {
     use super::DeviceTreeBackend;
+
+    #[test]
+    fn treats_missing_and_valid_status_as_enabled() {
+        assert!(DeviceTreeBackend::status_enabled(None));
+        assert!(DeviceTreeBackend::status_enabled(Some(b"okay\\0")));
+        assert!(DeviceTreeBackend::status_enabled(Some(b"ok\\0")));
+    }
+
+    #[test]
+    fn treats_disabled_or_malformed_status_as_not_enabled() {
+        assert!(!DeviceTreeBackend::status_enabled(Some(b"disabled\\0")));
+        assert!(!DeviceTreeBackend::status_enabled(Some(b"broken")));
+    }
 
     #[test]
     fn formats_string_lists_without_trailing_nulls() {
