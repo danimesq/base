@@ -2,7 +2,7 @@
 
 **Review date:** 2026-12-13  
 **Repository:** `danimesq/base`  
-**Reviewed revision:** `66d4237f407f9c00fdeccc80c3d5fc139d9977bd` (HWD DTB inventory update)  
+**Reviewed revision:** `0eb9ada499c3d076b360feea8f0d88e9b3b674a4` (HWD inventory, including disabled-node status reporting)  
 **Purpose:** record the userspace-side work still required after the ARMv7 bootloader/kernel handoff work. This is an inspection report, not an implementation.
 
 ## 🌈 Executive summary
