@@ -1,5 +1,14 @@
 # Drivers
 
+This directory contains Redox's userspace device drivers, shared driver libraries, and related hardware services. It is part of the `redox-os/base` repository, not a separate Git repository.
+
+The former standalone `redox-os/drivers` repository is archived. Current driver development belongs in this repository, under `drivers/`. Do not clone, target, or recommend the archived repository as the active source tree.
+
+For the broader component boundaries:
+- `base` owns userspace daemons, device drivers, driver libraries, and hardware-facing userspace services.
+- `kernel` owns kernel-space mechanisms and interfaces. A hardware-related kernel change does not automatically belong in this directory.
+- `redox` owns the operating-system build system, recipes, packages, and integration.
+
 - [Libraries](#libraries)
 - [Services](#services)
 - [Hardware Interfaces](#hardware-interfaces)
@@ -118,13 +127,13 @@ This section explain the system interfaces used by drivers.
 
 ### Driver Design
 
-A device driver on Redox is an user-space daemon that use system calls and schemes to work, while operating systems with monolithic kernels drivers use internal kernel APIs instead of common program APIs.
+A device driver on Redox is a user-space daemon that uses system calls and schemes to work, while operating systems with monolithic kernels use internal kernel APIs instead of common program APIs.
 
-If you want to port a driver from a monolithic operating system to Redox you will need to rewrite the driver with reverse enginnering of the code logic, because the logic is adapted to internal kernel APIs (it's a hard task if the device is complex, datasheets are much more easy).
+If you want to port a driver from a monolithic operating system to Redox you will need to rewrite the driver with reverse engineering of the code logic, because the logic is adapted to internal kernel APIs (it's a hard task if the device is complex, datasheets are much easier).
 
 ### Write a Driver
 
-Datasheets are preferable (much more easy depending on device complexity), when they are freely available. Be aware that datasheets are often provided under a [Non-Disclosure Agreement](https://en.wikipedia.org/wiki/Non-disclosure_agreement) from hardware vendors, which can affect the ability to create an MIT-licensed driver.
+Datasheets are preferable (much easier depending on device complexity), when they are freely available. Be aware that datasheets are often provided under a [Non-Disclosure Agreement](https://en.wikipedia.org/wiki/Non-disclosure_agreement) from hardware vendors, which can affect the ability to create an MIT-licensed driver.
 
 If datasheets aren't available you need to do reverse-engineering of BSD or Linux drivers (if you want use a Linux driver as reference for your Redox driver please ask in the [Chat](https://doc.redox-os.org/book/chat.html) before the implementation to know/satisfy the license requirements and not waste your time, also if you use a BSD driver not licensed as BSD as reference).
 
@@ -136,7 +145,7 @@ Before testing your changes be aware of [this](https://doc.redox-os.org/book/cod
 
 ### References
 
-If you want to reverse enginner the existing drivers, you can access the BSD code using these links:
+If you want to reverse engineer the existing drivers, you can access the BSD code using these links:
 
 - [FreeBSD drivers](https://github.com/freebsd/freebsd-src/tree/main/sys/dev)
 - [NetBSD drivers](https://github.com/NetBSD/src/tree/trunk/sys/dev)
