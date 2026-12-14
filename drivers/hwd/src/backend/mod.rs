@@ -3,6 +3,7 @@ use std::error::Error;
 mod acpi;
 mod devicetree;
 mod legacy;
+pub mod runtime_fdt;
 
 pub use self::acpi::AcpiBackend;
 pub use self::devicetree::DeviceTreeBackend;
