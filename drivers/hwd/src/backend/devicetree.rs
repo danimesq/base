@@ -15,7 +15,12 @@ impl Backend for DeviceTreeBackend {
         // build-time board control tree.
         let blob = fs::read("/scheme/kernel.dtb")?;
         let fdt = RuntimeFdt::parse(&blob)
-            .map_err(|err| format!("failed to parse runtime FDT: {err}"))?;
+            .map_err(|err| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("failed to parse runtime FDT: {err}"),
+                )
+            })?;
         log::info!(
             "loaded runtime FDT ({} bytes, {} nodes)",
             blob.len(),
