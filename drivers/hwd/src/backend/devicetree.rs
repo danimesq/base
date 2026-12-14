@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn compatible_lists_are_nul_separated() {
         assert_eq!(
-            decode_string_list(b"allwinner,sun7i-a20-mmc\\0vendor,other\\0"),
+            decode_string_list(b"allwinner,sun7i-a20-mmc\0vendor,other\0"),
             vec!["allwinner,sun7i-a20-mmc", "vendor,other"]
         );
     }
