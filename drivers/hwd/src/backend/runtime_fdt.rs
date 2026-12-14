@@ -360,6 +360,65 @@ impl RuntimeFdt {
                 });
             }
         }
+        // Pinctrl state properties are phandle lists. Unlike clocks and
+        // resets, their consumer-side entries do not carry provider cells.
+        for (name, data) in node.properties.iter() {
+            let is_pinctrl_state = name.strip_prefix("pinctrl-")
+                .map(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()))
+                .unwrap_or(false);
+            if !is_pinctrl_state {
+                continue;
+            }
+            if data.len() % 4 != 0 {
+                return Err(error(format!("{} has malformed {}", node.path, name)));
+            }
+            for cell in data.chunks_exact(4) {
+                let handle = u32::from_be_bytes([cell[0], cell[1], cell[2], cell[3]]);
+                let provider_index = *self.phandles.get(&handle)
+                    .ok_or_else(|| error(format!("{} references unknown pinctrl phandle 0x{handle:08x}", node.path)))?;
+                references.push(ProviderReference {
+                    property: "pinctrl",
+                    provider_path: self.nodes[provider_index].path.clone(),
+                    arguments: Vec::new(),
+                });
+            }
+        }
+
+        // The interrupt-parent may be inherited from any ancestor. Resolve
+        // ordinary interrupts using that provider's #interrupt-cells.
+        if let Some(data) = node.property("interrupts") {
+            let mut ancestor = Some(node_index);
+            let mut interrupt_parent = None;
+            while let Some(index) = ancestor {
+                if let Some(value) = self.nodes[index].property("interrupt-parent") {
+                    interrupt_parent = Some(cells_value(value)?);
+                    break;
+                }
+                ancestor = self.nodes[index].parent;
+            }
+            let handle = interrupt_parent
+                .ok_or_else(|| error(format!("{} has interrupts but no interrupt-parent", node.path)))?;
+            let provider_index = *self.phandles.get(&handle)
+                .ok_or_else(|| error(format!("{} references unknown interrupt-parent phandle 0x{handle:08x}", node.path)))?;
+            let count = self.cell_count(provider_index, "#interrupt-cells", 0)?;
+            if count == 0 || data.len() % (count as usize * 4) != 0 {
+                return Err(error(format!("{} has malformed interrupts", node.path)));
+            }
+            let mut cursor = 0usize;
+            while cursor < data.len() {
+                let mut arguments = Vec::new();
+                for _ in 0..count {
+                    arguments.push(read_u32(data, cursor)?);
+                    cursor += 4;
+                }
+                references.push(ProviderReference {
+                    property: "interrupts",
+                    provider_path: self.nodes[provider_index].path.clone(),
+                    arguments,
+                });
+            }
+        }
+
         Ok(references)
     }
 
