@@ -1,0 +1,48 @@
+name: Init readiness tests
+
+on:
+  push:
+    branches:
+      - main
+      - ci/init-readiness-workflow
+    paths:
+      - "init/**"
+      - "config/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/init-readiness.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "init/**"
+      - "config/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/init-readiness.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  init-host-tests:
+    name: Init formatting and host tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Match rust-toolchain.toml and install rustfmt, which is not pinned there.
+      - name: Install rustfmt for the pinned nightly
+        run: rustup component add rustfmt --toolchain nightly-2026-05-24
+
+      - name: Check Init formatting
+        run: cargo fmt --check --manifest-path init/Cargo.toml
+
+      # Host tests exercise Init's dependency and readiness contracts without
+      # claiming an end-to-end Redox boot or Orange Pi H3 validation.
+      - name: Run Init host tests
+        run: cargo test --locked --manifest-path init/Cargo.toml
