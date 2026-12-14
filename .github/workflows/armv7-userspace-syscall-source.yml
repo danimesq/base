@@ -33,3 +33,13 @@ jobs:
       - name: Verify the paired kernel syscall source is selected
         run: |
           grep -Fq 'git+https://github.com/danimesq/kernel?rev=4bb7370d3183297f787910eea7e780ad14b493b7#4bb7370d3183297f787910eea7e780ad14b493b7' metadata.json
+
+      - name: Install the AArch32 bare-metal Rust target
+        run: rustup target add armv7a-none-eabi --toolchain nightly-2026-05-24
+
+      - name: Compile the pinned syscall crate for AArch32
+        shell: bash
+        run: |
+          syscall_manifest="$(jq -r '.packages[] | select(.name == "redox_syscall") | .manifest_path' metadata.json)"
+          test -n "$syscall_manifest"
+          cargo +nightly-2026-05-24 check --locked --manifest-path "$syscall_manifest" --target armv7a-none-eabi
