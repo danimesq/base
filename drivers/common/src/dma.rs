@@ -295,6 +295,23 @@ impl<T: ?Sized> Dma<T> {
 }
 // TODO: there should exist a "context" struct that drivers create at start, which would be passed
 // to the respective functions
+#[cfg(test)]
+mod tests {
+    use super::{page_aligned_len, PAGE_SIZE};
+
+    #[test]
+    fn page_alignment_rounds_up_without_changing_aligned_lengths() {
+        assert_eq!(page_aligned_len(PAGE_SIZE), Ok(PAGE_SIZE));
+        assert_eq!(page_aligned_len(PAGE_SIZE + 1), Ok(PAGE_SIZE * 2));
+    }
+
+    #[test]
+    fn page_alignment_rejects_empty_and_overflowing_lengths() {
+        assert!(page_aligned_len(0).is_err());
+        assert!(page_aligned_len(usize::MAX).is_err());
+    }
+}
+
 static VIRTTOPHYS_HANDLE: LazyLock<VirtaddrTranslationHandle> = LazyLock::new(|| {
     VirtaddrTranslationHandle::new().expect("failed to acquire virttophys translation handle")
 });
