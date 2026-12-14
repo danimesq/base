@@ -90,7 +90,7 @@ fn align4(value: usize) -> Result<usize, Box<dyn Error>> {
 fn c_string(data: &[u8]) -> Result<&str, Box<dyn Error>> {
     let end = data.iter().position(|byte| *byte == 0)
         .ok_or_else(|| error("unterminated FDT string"))?;
-    std::str::from_utf8(&data[..end]).map_err(|_| error("FDT string is not UTF-8").into())
+    std::str::from_utf8(&data[..end]).map_err(|_| error("FDT string is not UTF-8"))
 }
 
 pub fn decode_string_list(data: &[u8]) -> Vec<&str> {
@@ -114,7 +114,7 @@ fn read_cells(data: &[u8], cursor: &mut usize, count: u32) -> Result<u64, Box<dy
     let mut value = 0u64;
     for _ in 0..count {
         let cell = read_u32(data, *cursor)?;
-        *cursor = cursor.checked_add(4).ok_or_else(|| error("cell cursor overflow"))?;
+        *cursor = (*cursor).checked_add(4).ok_or_else(|| error("cell cursor overflow"))?;
         value = (value << 32) | u64::from(cell);
     }
     Ok(value)
@@ -133,7 +133,7 @@ impl RuntimeFdt {
         let strings_size = read_u32(blob, 32)? as usize;
         let structure_size = read_u32(blob, 36)? as usize;
 
-        if version < 16 || total_size > blob.len() || total_size < HEADER_SIZE {
+        if version < 17 || total_size > blob.len() || total_size < HEADER_SIZE {
             return Err(error("unsupported FDT version or invalid total size"));
         }
 
