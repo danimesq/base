@@ -10,6 +10,17 @@ use serde::Deserialize;
 
 use crate::script::subst_env;
 
+/// Result of starting a unit.
+///
+/// `Ready` is safe for strong dependents. `Started` means an asynchronous
+/// process was spawned, but it has not established a readiness contract.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceOutcome {
+    Ready,
+    Started,
+    Skipped,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Service {
@@ -37,7 +48,14 @@ pub enum ServiceType {
 }
 
 impl Service {
-    pub fn spawn(&self, base_envs: &BTreeMap<String, OsString>) {
+    /// Starts the service and returns only after its readiness contract succeeds.
+    ///
+    /// OneshotAsync deliberately reports `Started`, not `Ready`, because no
+    /// completion or readiness handshake is available for its child process.
+    pub fn spawn(
+        &self,
+        base_envs: &BTreeMap<String, OsString>,
+    ) -> io::Result<ServiceOutcome> {
         let mut command = Command::new(&self.cmd);
         command.args(self.args.iter().map(|arg| subst_env(arg)));
         command.env_clear();
@@ -48,7 +66,7 @@ impl Service {
         }
         command.envs(base_envs).envs(&self.envs);
 
-        let (mut read_pipe, write_pipe) = io::pipe().unwrap();
+        let (mut read_pipe, write_pipe) = io::pipe()?;
         unsafe { pass_fd(&mut command, "INIT_NOTIFY", write_pipe.as_raw_fd()) };
 
         if let Some(priority) = self.priority {
@@ -63,25 +81,19 @@ impl Service {
             }
         }
 
-        let mut child = match command.spawn() {
-            Ok(child) => child,
-            Err(err) => {
-                eprintln!("init: failed to execute {:?}: {}", command, err);
-                return;
-            }
-        };
+        let mut child = command.spawn()?;
         drop(write_pipe);
 
         match &self.type_ {
-            ServiceType::Notify => match read_pipe.read_exact(&mut [0]) {
-                Ok(()) => {}
-                Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => {
-                    eprintln!("init: {command:?} exited without notifying readiness");
-                }
-                Err(err) => {
-                    eprintln!("init: failed to wait for {command:?}: {err}");
-                }
-            },
+            ServiceType::Notify => {
+                let mut notification = [0];
+                read_pipe.read_exact(&mut notification).map_err(|err| {
+                    io::Error::other(format!(
+                        "{command:?} exited or failed before notifying readiness: {err}"
+                    ))
+                })?;
+                Ok(ServiceOutcome::Ready)
+            }
             ServiceType::Scheme(scheme) => {
                 let mut new_fd = usize::MAX;
 
@@ -94,53 +106,89 @@ impl Service {
                     ) {
                         Err(err) if err.is_interrupt() => continue,
                         Ok(0) => {
-                            eprintln!("init: {command:?} exited without notifying readiness");
-                            return;
+                            return Err(io::Error::other(format!(
+                                "{command:?} exited without registering scheme readiness"
+                            )));
                         }
                         Ok(1) => break,
                         Ok(n) => {
-                            eprintln!("init: incorrect amount of fds {n} returned");
-                            return;
+                            return Err(io::Error::other(format!(
+                                "{command:?} returned an invalid number of scheme fds: {n}"
+                            )));
                         }
                         Err(err) => {
-                            eprintln!("init: failed to wait for {command:?}: {err}");
-                            return;
+                            return Err(io::Error::other(format!(
+                                "failed waiting for {command:?} scheme readiness: {err}"
+                            )));
                         }
                     }
                 }
 
-                let current_namespace_fd = libredox::call::getns().expect("TODO");
+                let current_namespace_fd = libredox::call::getns().map_err(|err| {
+                    io::Error::other(format!(
+                        "failed to obtain namespace while registering {scheme}: {err}"
+                    ))
+                })?;
                 libredox::call::register_scheme_to_ns(current_namespace_fd, scheme, new_fd)
-                    .expect("TODO");
+                    .map_err(|err| {
+                        io::Error::other(format!(
+                            "failed to register scheme {scheme} from {command:?}: {err}"
+                        ))
+                    })?;
+
+                Ok(ServiceOutcome::Ready)
             }
             ServiceType::Oneshot => {
                 drop(read_pipe);
-                match child.wait() {
-                    Ok(exit_status) => {
-                        if !exit_status.success() {
-                            eprintln!("init: {command:?} failed with {exit_status}");
-                        }
-                    }
-                    Err(err) => {
-                        eprintln!("init: failed to wait for {:?}: {}", command, err)
-                    }
+                let exit_status = child.wait()?;
+                if exit_status.success() {
+                    Ok(ServiceOutcome::Ready)
+                } else {
+                    Err(io::Error::other(format!(
+                        "{command:?} exited unsuccessfully: {exit_status}"
+                    )))
                 }
             }
-            ServiceType::OneshotAsync => {}
+            ServiceType::OneshotAsync => {
+                drop(read_pipe);
+                Ok(ServiceOutcome::Started)
+            }
         }
     }
 }
 
 unsafe fn pass_fd(cmd: &mut Command, env: &str, fd: RawFd) {
-    cmd.env(env, format!("{}", fd));
+    cmd.env(env, format!("{fd}"));
     unsafe {
         cmd.pre_exec(move || {
-            // Pass notify pipe to child
+            // Pass the readiness pipe to the child process.
             if libc::fcntl(fd, libc::F_SETFD, 0) == -1 {
                 Err(io::Error::last_os_error())
             } else {
                 Ok(())
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spawn_failure_is_returned_to_the_scheduler() {
+        let service = Service {
+            cmd: std::env::temp_dir()
+                .join(format!("missing-init-service-{}", std::process::id()))
+                .display()
+                .to_string(),
+            args: Vec::new(),
+            envs: BTreeMap::new(),
+            inherit_envs: BTreeSet::new(),
+            type_: ServiceType::Notify,
+            priority: None,
+        };
+
+        assert!(service.spawn(&BTreeMap::new()).is_err());
     }
 }
