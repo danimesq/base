@@ -24,6 +24,7 @@ impl UnitStore {
         }
     }
 
+    #[cfg(not(test))]
     pub fn set_runtime_target(&mut self, unit_id: UnitId) {
         assert!(self.runtime_target.is_none());
         assert!(self.units.contains_key(&unit_id));
@@ -204,14 +205,6 @@ impl UnitStore {
 
     pub fn unit(&self, unit: &UnitId) -> &Unit {
         self.units.get(unit).unwrap()
-    }
-
-    pub fn unit_mut(&mut self, unit: &UnitId) -> &mut Unit {
-        self.units.get_mut(unit).unwrap()
-    }
-
-    pub fn contains_unit(&self, unit: &UnitId) -> bool {
-        self.units.contains_key(unit)
     }
 
     pub fn is_load_failed(&self, unit: &UnitId) -> bool {
