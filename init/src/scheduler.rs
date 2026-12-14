@@ -322,10 +322,21 @@ mod tests {
             "[unit]\ndefault_dependencies = false\n\
              [service]\ncmd = \"/bin/sh\"\nargs = [\"-c\", \"exit 0\"]\ntype = \"oneshot\"\n",
         );
+        let marker_path = dir.join("runtime-start-count");
+        let marker_command = format!("printf x >> {}", marker_path.display());
+        let marker_service = format!(
+            "[unit]\ndefault_dependencies = false\n\
+             [service]\ncmd = \"/bin/sh\"\nargs = [\"-c\", {:?}]\ntype = \"oneshot\"\n",
+            marker_command
+        );
+        write_unit(&dir, "runtime-marker.service", &marker_service);
         write_unit(
             &dir,
             "00_runtime.target",
-            &target("[]", "requires_weak = [\"00_logd.service\"]\n"),
+            &target(
+                "[]",
+                "requires_weak = [\"00_logd.service\", \"runtime-marker.service\"]\n",
+            ),
         );
         write_unit(&dir, "40_drivers.target", &target("[]", ""));
         write_unit(
@@ -370,6 +381,7 @@ mod tests {
         );
         for name in [
             "00_logd.service",
+            "runtime-marker.service",
             "00_runtime.target",
             "40_drivers.target",
             "50_rootfs.service",
@@ -382,6 +394,11 @@ mod tests {
                 "{name} did not become ready"
             );
         }
+        assert_eq!(
+            fs::read_to_string(&marker_path).unwrap(),
+            "x",
+            "runtime service must be started exactly once across startup phases"
+        );
 
         fs::remove_dir_all(dir).unwrap();
     }
