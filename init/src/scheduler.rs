@@ -350,11 +350,7 @@ mod tests {
             "root.target",
             &target("[]", "requires_weak = [\"dep.target\"]\n"),
         );
-        write_unit(
-            &dir,
-            "dep.target",
-            &target("[\"root.target\"]", ""),
-        );
+        write_unit(&dir, "dep.target", &target("[\"root.target\"]", ""));
 
         let mut store = UnitStore::new();
         store.config_dirs.push(dir.clone());
