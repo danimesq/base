@@ -488,7 +488,9 @@ mod tests {
 
         assert!(store.is_load_failed(&UnitId("root.target".into())));
         assert!(
-            errors.iter().any(|error| error.contains("no command given")),
+            errors
+                .iter()
+                .any(|error| error.contains("no command given")),
             "expected legacy script parse error, got {errors:?}"
         );
 
