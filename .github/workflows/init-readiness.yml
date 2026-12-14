@@ -28,6 +28,11 @@ on:
       - ".github/workflows/init-readiness.yml"
   workflow_dispatch:
 
+# Cancel obsolete runs for the same PR so only the newest head consumes CI.
+concurrency:
+  group: init-readiness-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
