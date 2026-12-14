@@ -14,7 +14,7 @@ use crate::{memory_root_fd, MemoryType, VirtaddrTranslationHandle};
 /// Defines the platform-specific memory type for DMA operations
 ///
 /// - On x86 systems, DMA uses Write-back memory ([`MemoryType::Writeback`])
-/// - On aarch64 systems, DMA uses uncacheable memory ([`MemoryType::Uncacheable`])
+/// - On AArch64 and ARMv7 systems, DMA uses uncacheable memory ([`MemoryType::Uncacheable`])
 const DMA_MEMTY: MemoryType = {
     if cfg!(any(target_arch = "x86", target_arch = "x86_64")) {
         // x86 ensures cache coherence with DMA memory
@@ -96,17 +96,26 @@ pub(crate) fn phys_contiguous_fd() -> Result<Fd> {
 ///
 /// This function returns a [Result] containing the following:
 /// - A  '[Ok]([usize], *[mut] ())' containing a Tuple of the physical address of the region, and a raw pointer to that region in virtual memory.
-/// - An '[Err]' - containing the error for the operation.
+/// - An '[Err]' containing the error for the operation.
 ///
 /// # Errors
 ///
-/// This function asserts if:
-/// - length is not a multiple of [`PAGE_SIZE`]
-///
-/// This function returns an error if:
-/// - A file descriptor to physically contiguous memory of type [`DMA_MEMTY`] could not be acquired
+/// Returns EINVAL for an empty or non-page-aligned request, and propagates
+/// allocation, mapping, or virtual-to-physical translation failures. A mapping
+/// is released before returning if its physical pages fail contiguity checks.
 /// - A virtual mapping for the physically contiguous memory could not be created
 /// - The virtual address returned by the memory manager was invalid.
+fn page_aligned_len(length: usize) -> Result<usize> {
+    if length == 0 {
+        return Err(libredox::error::Error::new(libredox::errno::EINVAL));
+    }
+
+    length
+        .checked_add(PAGE_SIZE - 1)
+        .map(|rounded| (rounded / PAGE_SIZE) * PAGE_SIZE)
+        .ok_or_else(|| libredox::error::Error::new(libredox::errno::EINVAL))
+}
+
 fn alloc_and_map(length: usize, handle: &VirtaddrTranslationHandle) -> Result<(usize, *mut ())> {
     if length == 0 || !length.is_multiple_of(PAGE_SIZE) {
         return Err(libredox::error::Error::new(libredox::errno::EINVAL));
@@ -206,7 +215,7 @@ impl<T> Dma<T> {
     /// - A '[Ok] (`[Dma]<[MaybeUninit]<T>>`)' containing the allocated and zeroized memory
     /// - An '[Err]' containing an error.
     pub fn zeroed() -> Result<Dma<MaybeUninit<T>>> {
-        let aligned_len = size_of::<T>().next_multiple_of(PAGE_SIZE);
+        let aligned_len = page_aligned_len(size_of::<T>())?;
         let (phys, virt) = alloc_and_map(aligned_len, &VIRTTOPHYS_HANDLE)?;
         Ok(Dma {
             phys,
@@ -297,10 +306,10 @@ impl<T> Dma<[T]> {
     ///
     /// - 'count: [usize]' - The number of elements of type T in the allocated slice.
     pub fn zeroed_slice(count: usize) -> Result<Dma<[MaybeUninit<T>]>> {
-        let aligned_len = count
+        let byte_len = count
             .checked_mul(size_of::<T>())
-            .unwrap()
-            .next_multiple_of(PAGE_SIZE);
+            .ok_or_else(|| libredox::error::Error::new(libredox::errno::EINVAL))?;
+        let aligned_len = page_aligned_len(byte_len)?;
         let (phys, virt) = alloc_and_map(aligned_len, &VIRTTOPHYS_HANDLE)?;
 
         Ok(Dma {
