@@ -569,12 +569,17 @@ mod tests {
         let names = [
             "#address-cells",
             "#size-cells",
+            "ranges",
             "phandle",
             "#clock-cells",
+            "#interrupt-cells",
             "compatible",
             "status",
             "reg",
             "clocks",
+            "pinctrl-0",
+            "interrupt-parent",
+            "interrupts",
         ];
         let mut strings = Vec::new();
         let mut offsets = Vec::new();
@@ -589,24 +594,55 @@ mod tests {
         property(&mut structure, offsets[0], &cell(1));
         property(&mut structure, offsets[1], &cell(1));
 
+        begin_node(&mut structure, "soc");
+        property(&mut structure, offsets[0], &cell(1));
+        property(&mut structure, offsets[1], &cell(1));
+        let mut ranges = Vec::new();
+        ranges.extend_from_slice(&cell(0));
+        ranges.extend_from_slice(&cell(0x01c0_0000));
+        ranges.extend_from_slice(&cell(0x0040_0000));
+        property(&mut structure, offsets[2], &ranges);
+
         begin_node(&mut structure, "clock-controller");
-        property(&mut structure, offsets[2], &cell(7));
-        property(&mut structure, offsets[3], &cell(1));
+        property(&mut structure, offsets[3], &cell(7));
+        property(&mut structure, offsets[4], &cell(1));
         end_node(&mut structure);
 
-        begin_node(&mut structure, "mmc@1c0f000");
-        property(&mut structure, offsets[4], b"allwinner,sun7i-a20-mmc\0");
-        property(&mut structure, offsets[5], b"okay\0");
+        begin_node(&mut structure, "interrupt-controller");
+        property(&mut structure, offsets[3], &cell(10));
+        property(&mut structure, offsets[5], &cell(2));
+        end_node(&mut structure);
+
+        begin_node(&mut structure, "pinctrl-state");
+        property(&mut structure, offsets[3], &cell(9));
+        end_node(&mut structure);
+
+        begin_node(&mut structure, "mmc@f000");
+        property(&mut structure, offsets[6], b"allwinner,sun7i-a20-mmc\0");
+        property(&mut structure, offsets[7], b"okay\0");
         let mut reg = Vec::new();
-        reg.extend_from_slice(&cell(0x01c0_f000));
+        reg.extend_from_slice(&cell(0x0000_f000));
         reg.extend_from_slice(&cell(0x1000));
-        property(&mut structure, offsets[6], &reg);
+        property(&mut structure, offsets[8], &reg);
         let mut clocks = Vec::new();
         clocks.extend_from_slice(&cell(7));
         clocks.extend_from_slice(&cell(3));
-        property(&mut structure, offsets[7], &clocks);
+        property(&mut structure, offsets[9], &clocks);
+        property(&mut structure, offsets[10], &cell(9));
+        property(&mut structure, offsets[11], &cell(10));
+        let mut interrupts = Vec::new();
+        interrupts.extend_from_slice(&cell(0));
+        interrupts.extend_from_slice(&cell(60));
+        property(&mut structure, offsets[12], &interrupts);
         end_node(&mut structure);
 
+        begin_node(&mut structure, "disabled-device");
+        property(&mut structure, offsets[7], b"disabled\0");
+        begin_node(&mut structure, "child");
+        end_node(&mut structure);
+        end_node(&mut structure);
+
+        end_node(&mut structure);
         end_node(&mut structure);
         push_word(&mut structure, 9);
 
@@ -660,22 +696,40 @@ mod tests {
     }
 
     #[test]
-    fn parses_runtime_tree_and_decodes_mmc_resources() {
+    fn parses_runtime_tree_and_resolves_mmc_resources() {
         let fdt = RuntimeFdt::parse(&fixture()).unwrap();
-        let mmc = fdt.node_index_by_path("/mmc@1c0f000").unwrap();
+        let mmc = fdt.node_index_by_path("/soc/mmc@f000").unwrap();
         assert!(fdt.nodes[mmc].enabled);
         assert_eq!(fdt.nodes[mmc].compatible(), vec!["allwinner,sun7i-a20-mmc"]);
 
+        // Decode the child-bus address and translate it through /soc/ranges.
         let reg = fdt.reg_ranges(mmc).unwrap();
         assert_eq!(reg.len(), 1);
         assert_eq!(reg[0].address, 0x01c0_f000);
         assert_eq!(reg[0].size, 0x1000);
 
         let providers = fdt.provider_references(mmc).unwrap();
-        assert_eq!(providers.len(), 1);
-        assert_eq!(providers[0].property, "clocks");
-        assert_eq!(providers[0].provider_path, "/clock-controller");
-        assert_eq!(providers[0].arguments, vec![3]);
+        assert_eq!(providers.len(), 3);
+        assert!(providers.iter().any(|reference| {
+            reference.property == "clocks"
+                && reference.provider_path == "/soc/clock-controller"
+                && reference.arguments == vec![3]
+        }));
+        assert!(providers.iter().any(|reference| {
+            reference.property == "pinctrl"
+                && reference.provider_path == "/soc/pinctrl-state"
+        }));
+        assert!(providers.iter().any(|reference| {
+            reference.property == "interrupts"
+                && reference.provider_path == "/soc/interrupt-controller"
+                && reference.arguments == vec![0, 60]
+        }));
+
+        // Disabled status propagates to descendants.
+        let disabled = fdt.node_index_by_path("/soc/disabled-device").unwrap();
+        let child = fdt.node_index_by_path("/soc/disabled-device/child").unwrap();
+        assert!(!fdt.nodes[disabled].enabled);
+        assert!(!fdt.nodes[child].enabled);
     }
 
     #[test]
