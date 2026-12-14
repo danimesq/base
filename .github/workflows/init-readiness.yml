@@ -54,10 +54,6 @@ jobs:
   init-redox-target-check:
     name: Init x86_64 Redox target check
     runs-on: ubuntu-latest
-    env:
-      # The image installs its Redoxer toolchain under /root/.redoxer.
-      # GitHub Actions otherwise overrides HOME with /github/home.
-      HOME: /root
     # This is the same prebuilt Redoxer environment used by the Redox CI.
     # It already contains Redoxer and its target toolchain, avoiding a runtime
     # download from static.redox-os.org inside every pull request.
@@ -69,5 +65,7 @@ jobs:
 
       - name: Check Init for x86_64 Redox
         env:
+          HOME: /root
+          REDOXER_TOOLCHAIN: /root/.redoxer/x86_64-unknown-redox/toolchain
           TARGET: x86_64-unknown-redox
         run: redoxer check --locked --manifest-path init/Cargo.toml
