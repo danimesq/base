@@ -103,7 +103,7 @@ impl Command {
     }
 
     fn supports_strong_readiness(&self) -> bool {
-        !matches!(self.kind, CommandKind::OneshotAsync)
+        !matches!(&self.kind, CommandKind::OneshotAsync)
     }
 
     pub fn run(&self, config: &mut InitConfig) -> io::Result<ServiceOutcome> {
