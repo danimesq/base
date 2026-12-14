@@ -56,10 +56,10 @@ impl Service {
         // Scheme registration relies on Redox namespace syscalls and cannot be
         // emulated by a Linux host test. Reject it before spawning the service.
         #[cfg(not(target_os = "redox"))]
-        if matches!(&self.type_, ServiceType::Scheme(_)) {
+        if let ServiceType::Scheme(scheme) = &self.type_ {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "Scheme service readiness is only available on Redox",
+                format!("Scheme service {scheme:?} readiness is only available on Redox"),
             ));
         }
 
