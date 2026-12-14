@@ -520,6 +520,54 @@ mod tests {
     }
 
     #[test]
+    fn production_init_unit_files_parse_with_the_current_schema() {
+        let repository_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("Init crate must live directly under the repository root");
+
+        let mut parsed_units = 0;
+
+        for directory in ["init.initfs.d", "init.d"] {
+            let directory_path = repository_root.join(directory);
+            for entry in fs::read_dir(&directory_path)
+                .unwrap_or_else(|err| panic!("failed to read {}: {err}", directory_path.display()))
+            {
+                let entry = entry.expect("failed to read unit directory entry");
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+
+                let filename = entry
+                    .file_name()
+                    .into_string()
+                    .expect("unit filenames must be valid UTF-8");
+                let instance = filename.contains("@.").then_some("2");
+                let unit_id = if instance.is_some() {
+                    UnitId(filename.replace("@.", "@2."))
+                } else {
+                    UnitId(filename)
+                };
+
+                let mut errors = Vec::new();
+                let unit = Unit::from_file(unit_id.clone(), &path, instance, &mut errors)
+                    .unwrap_or_else(|err| {
+                        panic!("failed to parse {} ({}): {err}; {errors:?}", path.display(), unit_id.0)
+                    });
+
+                assert!(
+                    errors.is_empty(),
+                    "legacy unit {} produced parse errors: {errors:?}",
+                    unit.id.0
+                );
+                parsed_units += 1;
+            }
+        }
+
+        assert!(parsed_units > 0, "no production Init units were parsed");
+    }
+
+    #[test]
     fn oneshot_async_cannot_be_a_strong_dependency() {
         let dir = temp_config_dir();
         write_unit(&dir, "root.target", &target("[\"async.service\"]", "[]"));
