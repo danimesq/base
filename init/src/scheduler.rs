@@ -270,7 +270,7 @@ mod tests {
 
     fn target(requires: &str, extra: &str) -> String {
         format!(
-            "[unit]\ndefault_dependencies = false\n\\
+            "[unit]\ndefault_dependencies = false\n\
              requires = {requires}\n{extra}"
         )
     }
@@ -379,7 +379,7 @@ mod tests {
         write_unit(
             &dir,
             "broken.service",
-            "[unit]\ndefault_dependencies = false\n\\
+            "[unit]\ndefault_dependencies = false\n\
              [service]\ncmd = \"/definitely/missing/redox-init-test-service\"\ntype = \"notify\"\n",
         );
 
