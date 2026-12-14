@@ -1,6 +1,6 @@
 # 🌈 Allwinner H3 persistent SD storage bring-up
 
-**Status:** implementation plan plus the first ARMv7 DMA-policy change, 2026-12-14.  
+**Status:** staged H3 storage bring-up plan; DMA policy and Init strong-readiness implementation are present, while runtime-DTB handoff, native MMC, persistent rootfs and physical-board validation remain gates, 2026-12-14.  
 **Scope:** Orange Pi PC / Allwinner H3 first; do not infer Orange Pi One board support from QEMU.
 
 ## 🌈 What the current boot test proves
@@ -14,7 +14,7 @@ The current storage flow is:
 3. U-Boot reads the loader from FAT32 and stages the complete raw RedoxFS partition in RAM.
 4. The H3 loader reads RedoxFS through a read-only RAM-backed `redoxfs::Disk`, constructs the kernel handoff, and enters the real kernel.
 
-**The kernel does not perform MMC I/O in this test.** U-Boot owns SD/MMC access, and the root filesystem is not yet mounted from the card after kernel entry. The older run [49128287185](https://github.com/danimesq/bootloader/actions/runs/49128287185) remains the transport-only historical result; it is not the latest end-to-end evidence.
+**The kernel does not perform MMC I/O in this test.** U-Boot owns SD/MMC access, and the root filesystem is not yet mounted from the card after kernel entry. The RedoxFS image is staged in RAM, so this is not persistent-rootfs validation. The older run [49128287185](https://github.com/danimesq/bootloader/actions/runs/49128287185) remains the transport-only historical result; it is not the latest end-to-end evidence.
 
 The image builder currently creates a 256 MiB image with:
 - U-Boot SPL at byte offset 8192 (sector 16);
@@ -48,6 +48,23 @@ The kernel-side alias fix is tracked in [danimesq/kernel#8](https://github.com/d
 The companion `base` workflow [49251564446](https://github.com/danimesq/base/actions/runs/49251564446) passed the DMA source formatting check and the two page-size/alignment unit tests. This does not compile the ARM-only barriers or prove actual DMA coherency.
 
 The H3 SD/MMC path starts with PIO and does not consume the DMA API. The DMA change is a platform foundation for later controllers, not evidence that H3 IDMA works.
+
+
+## 🌈 Runtime Device Tree, emulation and persistent-rootfs gates
+
+Keep three different kinds of evidence separate:
+
+1. **Control DTB versus runtime DTB.** The U-Boot-compiled Orange Pi PC control tree is useful for inventory and planning, but it is not the post-fixup FDT handed to the Redox kernel. The bootloader/kernel handoff must preserve and expose the actual runtime FDT after firmware fixups; HWD and driver matching must consume that runtime object rather than silently substituting the build-time control DTB.
+2. **QEMU versus physical hardware.** QEMU virt validates the generic AArch32 SVC smoke path. QEMU orangepi-pc can exercise the emulated H3 boot path. Neither is evidence that an actual Orange Pi PC/One has working SD electrical wiring, clocks, regulators, pinmux, or persistence. Report the exact QEMU machine and test path with every emulation result.
+3. **RAM staging versus persistent rootfs.** The current H3 test stages the raw RedoxFS image in RAM through U-Boot and the loader. A persistent-rootfs milestone is reached only when Redox mounts the SD-backed partition through its native block scheme after kernel entry, reads filesystem data from the card rather than the staging buffer, and survives a full power cycle.
+
+### Init readiness evidence boundary
+
+[base#6](https://github.com/danimesq/base/pull/6) implements and tests the Init strong-dependency state machine. It proves the service scheduling contract at host-test level and passes the existing x86_64 Redox compile check. It does **not** prove a complete Redox boot, a runtime Scheme handshake, H3 driver startup, or that the rootfs service can already wait on a live MMC provider. The H3 integration must demonstrate the full sequence: provider initialization, controller/card discovery, block Scheme registration, readiness notification, then rootfs mount.
+
+### Orange Pi physical acceptance
+
+Physical-board support remains a separate acceptance gate. On the exact Orange Pi model and revision, validate the runtime FDT, CCU/reset/pinctrl configuration, card detection and capacity, native PIO reads, RedoxFS mount from SD, write/readback on a disposable region, and power-cycle persistence. Record board model/revision, SD card, image hash, bootloader/kernel revisions and serial logs. Do not label QEMU success as physical support.
 
 ## 🌈 H3 MMC0 hardware contract
 
@@ -103,7 +120,7 @@ The initial driver can be developed against firmware-prepared state for isolated
 
 The existing rootfs service has only a weak dependency on `40_drivers.target`. That is not a sufficient guarantee that a particular MMC scheme exists before `redoxfs` opens its block path.
 
-Strong readiness semantics are not implemented yet; [base#4](https://github.com/danimesq/base/issues/4) tracks the scheduler/service changes required before this dependency can be trusted. The driver and provider work is tracked in [base#5](https://github.com/danimesq/base/issues/5), and the missing AArch32 userspace target/bootstrap gate is [base#3](https://github.com/danimesq/base/issues/3).
+Strong dependency/readiness semantics are now implemented by [base#6](https://github.com/danimesq/base/pull/6): Init models Pending/Starting/Ready/Started/Failed/Skipped, starts strong dependencies first, and propagates provider failures. Its host tests and x86_64 Redox compile check validate the scheduler contract, **not** an end-to-end Redox boot or a live Scheme-registration handshake. The H3 daemon must still register disk.mmc and only then signal readiness; the H3 rootfs service must consume that readiness edge. The driver/provider work remains tracked in [base#5](https://github.com/danimesq/base/issues/5), and the missing AArch32 userspace target/bootstrap gate is [base#3](https://github.com/danimesq/base/issues/3).
 
 The final H3 service graph must:
 - package the `sunxi-mmc` daemon into the ARMv7/H3 initfs;
