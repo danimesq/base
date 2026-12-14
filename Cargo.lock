@@ -1106,7 +1106,6 @@ dependencies = [
  "amlserde",
  "common",
  "daemon",
- "fdt",
  "libredox 0.2.0",
  "log",
  "redox_syscall 0.9.5",
