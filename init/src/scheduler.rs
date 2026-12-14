@@ -373,6 +373,37 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn failed_oneshot_exit_blocks_strong_dependent() {
+        let dir = temp_config_dir();
+        write_unit(&dir, "root.target", &target("[\"broken.service\"]", ""));
+        write_unit(
+            &dir,
+            "broken.service",
+            "[unit]\ndefault_dependencies = false\n\
+             [service]\ncmd = \"/bin/sh\"\nargs = [\"-c\", \"exit 23\"]\ntype = \"oneshot\"\n",
+        );
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(dir.clone());
+        let mut scheduler = Scheduler::new();
+        let mut errors = Vec::new();
+        scheduler.schedule_start(&mut store, UnitId("root.target".into()), &mut errors);
+        scheduler.step(&mut store, &mut init_config());
+
+        assert_eq!(
+            scheduler.states.get(&UnitId("broken.service".into())),
+            Some(&UnitState::Failed)
+        );
+        assert_eq!(
+            scheduler.states.get(&UnitId("root.target".into())),
+            Some(&UnitState::Failed)
+        );
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn service_start_failure_blocks_strong_dependent() {
         let dir = temp_config_dir();
