@@ -1,7 +1,9 @@
 use std::mem::{self, MaybeUninit};
 use std::ops::{Deref, DerefMut};
 use std::ptr;
-use std::sync::atomic::{compiler_fence, fence, Ordering};
+use std::sync::atomic::{compiler_fence, Ordering};
+#[cfg(not(any(target_arch = "arm", target_arch = "aarch64")))]
+use std::sync::atomic::fence;
 use std::sync::LazyLock;
 
 use libredox::call::MmapArgs;
