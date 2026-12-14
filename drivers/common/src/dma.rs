@@ -90,24 +90,6 @@ pub(crate) fn phys_contiguous_fd() -> Result<Fd> {
     )
 }
 
-/// Allocates a chunk of physical memory for DMA, and then maps it to virtual memory.
-///
-/// # Arguments
-/// 'length: [usize]' - The length of the memory region. Must be a multiple of [`PAGE_SIZE`]
-///
-/// # Returns
-///
-/// This function returns a [Result] containing the following:
-/// - A  '[Ok]([usize], *[mut] ())' containing a Tuple of the physical address of the region, and a raw pointer to that region in virtual memory.
-/// - An '[Err]' containing the error for the operation.
-///
-/// # Errors
-///
-/// Returns EINVAL for an empty or non-page-aligned request, and propagates
-/// allocation, mapping, or virtual-to-physical translation failures. A mapping
-/// is released before returning if its physical pages fail contiguity checks.
-/// - A virtual mapping for the physically contiguous memory could not be created
-/// - The virtual address returned by the memory manager was invalid.
 fn page_aligned_len(length: usize) -> Result<usize> {
     if length == 0 {
         return Err(libredox::error::Error::new(libredox::errno::EINVAL));
@@ -119,6 +101,21 @@ fn page_aligned_len(length: usize) -> Result<usize> {
         .ok_or_else(|| libredox::error::Error::new(libredox::errno::EINVAL))
 }
 
+/// Allocates a chunk of physical memory for DMA, and then maps it to virtual memory.
+///
+/// # Arguments
+/// 'length: [usize]' - The length of the memory region. Must be a multiple of [`PAGE_SIZE`]
+///
+/// # Returns
+///
+/// A [Result] containing the physical base address and the virtual mapping.
+///
+/// # Errors
+///
+/// Returns EINVAL for an empty or non-page-aligned request. Allocation,
+/// mapping and virtual-to-physical translation errors are propagated. If page
+/// translation reveals non-contiguous physical memory, the mapping is released
+/// and EINVAL is returned.
 fn alloc_and_map(length: usize, handle: &VirtaddrTranslationHandle) -> Result<(usize, *mut ())> {
     if length == 0 || !length.is_multiple_of(PAGE_SIZE) {
         return Err(libredox::error::Error::new(libredox::errno::EINVAL));
