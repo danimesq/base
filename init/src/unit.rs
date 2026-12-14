@@ -478,8 +478,8 @@ mod tests {
     #[test]
     fn malformed_legacy_strong_dependency_fails_closed() {
         let dir = temp_config_dir();
-        write_unit(&dir, "root.target", &target("[\\"broken\"]", "[]"));
-        write_unit(&dir, "broken", "nowait\\n");
+        write_unit(&dir, "root.target", &target(r#"["broken"]"#, "[]"));
+        write_unit(&dir, "broken", "nowait\n");
 
         let mut store = UnitStore::new();
         store.config_dirs.push(dir.clone());
