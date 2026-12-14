@@ -103,9 +103,9 @@ The initial driver can be developed against firmware-prepared state for isolated
 
 The existing rootfs service has only a weak dependency on `40_drivers.target`. That is not a sufficient guarantee that a particular MMC scheme exists before `redoxfs` opens its block path.
 
-The final H3 service graph must. Strong readiness semantics are not implemented yet; [base#4](https://github.com/danimesq/base/issues/4) tracks the scheduler/service changes required before this dependency can be trusted. The driver/providers themselves are tracked in [base#5](https://github.com/danimesq/base/issues/5), and the missing AArch32 userspace target/bootstrap gate is [base#3](https://github.com/danimesq/base/issues/3).
+Strong readiness semantics are not implemented yet; [base#4](https://github.com/danimesq/base/issues/4) tracks the scheduler/service changes required before this dependency can be trusted. The driver and provider work is tracked in [base#5](https://github.com/danimesq/base/issues/5), and the missing AArch32 userspace target/bootstrap gate is [base#3](https://github.com/danimesq/base/issues/3).
 
-It must:
+The final H3 service graph must:
 - package the `sunxi-mmc` daemon into the ARMv7/H3 initfs;
 - start it after DTB/HWD and the H3 CCU/PIO providers are ready;
 - register the `disk.mmc` scheme and only then call `daemon.ready()`;
