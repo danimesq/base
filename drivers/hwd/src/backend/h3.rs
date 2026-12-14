@@ -150,14 +150,8 @@ mod tests {
     #[test]
     fn does_not_match_h3_devices_on_another_soc() {
         let root = ["allwinner,sun50i-a64"];
-        assert_eq!(
-            match_compatible(&root, &["allwinner,sun8i-h3-ccu"]),
-            None
-        );
-        assert_eq!(
-            match_compatible(&root, &["allwinner,sun7i-a20-mmc"]),
-            None
-        );
+        assert_eq!(match_compatible(&root, &["allwinner,sun8i-h3-ccu"]), None);
+        assert_eq!(match_compatible(&root, &["allwinner,sun7i-a20-mmc"]), None);
     }
 
     #[test]
