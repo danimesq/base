@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+#[cfg(not(test))]
 use std::path::Path;
+#[cfg(not(test))]
 use std::{env, fs, io};
 
+#[cfg(not(test))]
 use libredox::flag::{O_RDONLY, O_WRONLY};
 
 use crate::scheduler::Scheduler;
@@ -13,6 +16,7 @@ mod script;
 mod service;
 mod unit;
 
+#[cfg(not(test))]
 fn switch_stdio(stdio: &str) -> io::Result<()> {
     let stdin = libredox::Fd::open(stdio, O_RDONLY, 0)?;
     let stdout = libredox::Fd::open(stdio, O_WRONLY, 0)?;
@@ -32,6 +36,7 @@ struct InitConfig {
     cwd: OsString,
 }
 
+#[cfg(not(test))]
 impl InitConfig {
     fn new() -> Self {
         let log_level = env::var("INIT_LOG_LEVEL").unwrap_or("INFO".into());
@@ -50,6 +55,7 @@ impl InitConfig {
     }
 }
 
+#[cfg(not(test))]
 fn switch_root(
     unit_store: &mut UnitStore,
     config: &mut InitConfig,
@@ -121,6 +127,7 @@ fn switch_root(
     }
 }
 
+#[cfg(not(test))]
 fn main() {
     let mut init_config = InitConfig::new();
     let mut unit_store = UnitStore::new();
