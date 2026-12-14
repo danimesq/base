@@ -306,8 +306,8 @@ mod tests {
 
     #[test]
     fn page_alignment_rounds_up_without_changing_aligned_lengths() {
-        assert_eq!(page_aligned_len(PAGE_SIZE), Ok(PAGE_SIZE));
-        assert_eq!(page_aligned_len(PAGE_SIZE + 1), Ok(PAGE_SIZE * 2));
+        assert_eq!(page_aligned_len(PAGE_SIZE).ok(), Some(PAGE_SIZE));
+        assert_eq!(page_aligned_len(PAGE_SIZE + 1).ok(), Some(PAGE_SIZE * 2));
     }
 
     #[test]
