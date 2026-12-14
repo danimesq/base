@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn notify_is_ready_only_after_the_child_signals() {
         let service = service(
-            "/bin/sh",
+            "/bin/bash",
             &["-c", "printf x >&\"$INIT_NOTIFY\""],
             ServiceType::Notify,
         );
