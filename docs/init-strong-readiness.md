@@ -96,6 +96,7 @@ The Init tests cover:
 - loading the real initfs startup closure in the same order used by `main()`, including the early logger and runtime target;
 - verifying the dependency-first order `00_runtime.target` → `40_drivers.target` → `50_rootfs.service` → `90_initfs.target`;
 - resolving the dependency closure of every non-template unit loaded after `switch_root()`;
+- simulating the multi-phase startup flow across `switch_root()`, ensuring scheduler readiness state is preserved and the runtime target is not restarted;
 - rejecting malformed legacy script units when they are required dependencies;
 - dependency-first ordering;
 - missing strong dependency failure;
