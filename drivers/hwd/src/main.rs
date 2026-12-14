@@ -40,11 +40,12 @@ fn daemon(daemon: daemon::Daemon) -> ! {
     #[allow(deprecated, reason = "we can't yet move this to init")]
     daemon::Daemon::spawn(process::Command::new("pcid"));
 
-    daemon.ready();
-
-    //TODO: HWD is meant to locate PCI/XHCI/etc devices in ACPI and DeviceTree definitions and start their drivers
+    // Publish readiness only after the selected hardware backend has
+    // completed its discovery pass. Init must not observe HWD as ready while
+    // runtime-DTB parsing and resource resolution are still in progress.
     match backend.probe() {
         Ok(()) => {
+            daemon.ready();
             process::exit(0);
         }
         Err(err) => {
