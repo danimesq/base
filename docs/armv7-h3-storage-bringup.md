@@ -43,7 +43,9 @@ There is one critical aliasing detail: the kernel also maps ordinary RAM through
 
 That kernel maintenance is local to the current single-core ARMv7 bring-up. Before enabling SMP, cache maintenance must rendezvous across all online CPUs. Drivers must use only the non-cacheable mapping while they own the DMA buffer. A future cacheable DMA mode needs a privileged, direction-aware cache-maintenance contract, cache-line alignment from the ARM cache-type register, and explicit alias handling. Do not enable it by changing `DMA_MEMTY` alone.
 
-The kernel-side alias fix is tracked in [danimesq/kernel#8](https://github.com/danimesq/kernel/pull/8).
+The kernel-side alias fix is tracked in [danimesq/kernel#8](https://github.com/danimesq/kernel/pull/8), with its full cache/ownership/SMP contract recorded in [docs/ARMV7-DMA-COHERENCY.md](https://github.com/danimesq/kernel/blob/armv7-dma-cache-alias-maintenance/docs/ARMV7-DMA-COHERENCY.md).
+
+The companion `base` host-test workflow [49249825823](https://github.com/danimesq/base/actions/runs/49249825823) passed the two page-size/alignment unit tests. This does not compile the ARM-only barriers or prove actual DMA coherency.
 
 The H3 SD/MMC path starts with PIO and does not consume the DMA API. The DMA change is a platform foundation for later controllers, not evidence that H3 IDMA works.
 
@@ -101,7 +103,9 @@ The initial driver can be developed against firmware-prepared state for isolated
 
 The existing rootfs service has only a weak dependency on `40_drivers.target`. That is not a sufficient guarantee that a particular MMC scheme exists before `redoxfs` opens its block path.
 
-The final H3 service graph must:
+The final H3 service graph must. Strong readiness semantics are not implemented yet; [base#4](https://github.com/danimesq/base/issues/4) tracks the scheduler/service changes required before this dependency can be trusted. The driver/providers themselves are tracked in [base#5](https://github.com/danimesq/base/issues/5), and the missing AArch32 userspace target/bootstrap gate is [base#3](https://github.com/danimesq/base/issues/3).
+
+It must:
 - package the `sunxi-mmc` daemon into the ARMv7/H3 initfs;
 - start it after DTB/HWD and the H3 CCU/PIO providers are ready;
 - register the `disk.mmc` scheme and only then call `daemon.ready()`;
