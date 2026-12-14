@@ -45,7 +45,7 @@ That kernel maintenance is local to the current single-core ARMv7 bring-up. Befo
 
 The kernel-side alias fix is tracked in [danimesq/kernel#8](https://github.com/danimesq/kernel/pull/8), with its full cache/ownership/SMP contract recorded in [docs/ARMV7-DMA-COHERENCY.md](https://github.com/danimesq/kernel/blob/armv7-dma-cache-alias-maintenance/docs/ARMV7-DMA-COHERENCY.md).
 
-The companion `base` workflow [49251321257](https://github.com/danimesq/base/actions/runs/49251321257) passed the DMA source formatting check and the two page-size/alignment unit tests. This does not compile the ARM-only barriers or prove actual DMA coherency.
+The companion `base` workflow [49251564446](https://github.com/danimesq/base/actions/runs/49251564446) passed the DMA source formatting check and the two page-size/alignment unit tests. This does not compile the ARM-only barriers or prove actual DMA coherency.
 
 The H3 SD/MMC path starts with PIO and does not consume the DMA API. The DMA change is a platform foundation for later controllers, not evidence that H3 IDMA works.
 
