@@ -736,8 +736,7 @@ mod tests {
                 && reference.arguments == vec![3]
         }));
         assert!(providers.iter().any(|reference| {
-            reference.property == "pinctrl"
-                && reference.provider_path == "/soc/pinctrl-state"
+            reference.property == "pinctrl" && reference.provider_path == "/soc/pinctrl-state"
         }));
         assert!(providers.iter().any(|reference| {
             reference.property == "interrupts"
@@ -747,7 +746,9 @@ mod tests {
 
         // Disabled status propagates to descendants.
         let disabled = fdt.node_index_by_path("/soc/disabled-device").unwrap();
-        let child = fdt.node_index_by_path("/soc/disabled-device/child").unwrap();
+        let child = fdt
+            .node_index_by_path("/soc/disabled-device/child")
+            .unwrap();
         assert!(!fdt.nodes[disabled].enabled);
         assert!(!fdt.nodes[child].enabled);
     }
