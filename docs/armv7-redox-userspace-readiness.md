@@ -129,17 +129,15 @@ Do not treat QEMU's device inventory as proof that Redox drivers are implemented
 
 ## 🌈 Recommended implementation order
 
-1. **Close the syscall-source gap.** Make the AArch32-capable kernel syscall crate the reproducible source for bootstrap and its transitive userspace dependencies; matching version numbers alone are insufficient.
-2. **Complete the minimal userspace contract.** Extend the existing QEMU ELF smoke to prove `SYS_FMAP`, `SYS_WRITE` and clean Proc-scheme exit.
-3. **Define the ARMv7 target/toolchain contract.** Settle ELF32/ARM, EABI, endianness, hard/soft-float, linker flags and startup state; do not invent a target triple without a checked target specification.
-4. **Port relibc startup/runtime and bootstrap.** Add the ARM `crt0`, `redox-rt` architecture support and then `bootstrap/src/armv7.rs`. Do not reuse AArch64 assembly or ABI assumptions.
-5. **Keep the kernel/bootloader handoff evidence separate.** The paired kernel and bootloader already have a tested first SVC `SYS_WRITE` path on QEMU `virt`; the full userspace port remains a distinct gate.
-3. **Define ARMv7 memory/DMA support.** The initial non-cacheable, physically-contiguous allocation and ownership barriers are now implemented; defer cacheable DMA until privileged cache maintenance is available.
-4. **Define H3 providers and native storage.** Implement the typed CCU/PIO dependencies and the PIO-only MMC0 daemon in [base#5](https://github.com/danimesq/base/issues/5); keep QEMU virt/VirtIO-MMIO separate.
-5. **Connect Device Tree discovery to driver startup.** Parse the post-fixup runtime FDT, resolve provider phandles/arguments, match compatible strings, and start the appropriate drivers.
-6. **Integrate and exercise Init readiness at runtime.** Use the merged strong-dependency state machine, then prove Scheme registration and readiness notification during an actual Redox boot before allowing the H3 rootfs service to start.
-7. **Wire the ARMv7 userspace build and InitFS.** Complete the AArch32 ELF/syscall/relibc/bootstrap work in [base#3](https://github.com/danimesq/base/issues/3) before claiming the H3 daemon can boot as a normal Redox userspace service.
-8. **Boot-test incrementally.** First prove bootstrap and scheme startup, then block-device enumeration and I/O, then RedoxFS/rootfs, and finally broader userspace services.
+1. **Complete the minimal userspace contract.** Extend the existing QEMU ELF smoke to prove `SYS_FMAP`, `SYS_WRITE` and clean Proc-scheme exit.
+2. **Define the ARMv7 target/toolchain contract.** Settle ELF32/ARM, EABI, endianness, hard/soft-float, linker flags and startup state; do not invent a target triple without a checked target specification.
+3. **Port relibc startup/runtime and bootstrap.** Add the ARM `crt0`, `redox-rt` architecture support and then the ARMv7 bootstrap/InitFS path. Do not reuse AArch64 assembly or ABI assumptions.
+4. **Keep kernel, bootloader and userspace evidence separate.** The paired kernel and bootloader have a tested first SVC `SYS_WRITE` path on QEMU `virt`; this does not establish a full userspace runtime.
+5. **Define ARMv7 memory/DMA support.** The initial non-cacheable, physically-contiguous allocation and ownership barriers are implemented; defer cacheable DMA until privileged cache maintenance is available.
+6. **Define H3 providers and native storage.** Implement the typed CCU/PIO dependencies and the PIO-only MMC0 daemon in [base#5](https://github.com/danimesq/base/issues/5); keep QEMU virt/VirtIO-MMIO separate.
+7. **Connect Device Tree discovery to driver startup.** Parse the post-fixup runtime FDT, resolve provider phandles/arguments, match compatible strings, and start the appropriate drivers.
+8. **Integrate and exercise Init readiness at runtime.** Use the merged strong-dependency state machine, then prove Scheme registration and readiness notification during an actual Redox boot before allowing the H3 rootfs service to start.
+9. **Boot-test incrementally.** First prove bootstrap and scheme startup, then block-device enumeration and I/O, then RedoxFS/rootfs, and finally broader userspace services.
 
 ## 🌈 Scope and confidence
 
