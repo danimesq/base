@@ -325,10 +325,7 @@ mod tests {
         write_unit(
             &dir,
             "00_runtime.target",
-            &target(
-                "[]",
-                "requires_weak = [\"00_logd.service\"]\n",
-            ),
+            &target("[]", "requires_weak = [\"00_logd.service\"]\n"),
         );
         write_unit(&dir, "40_drivers.target", &target("[]", ""));
         write_unit(
@@ -358,11 +355,7 @@ mod tests {
         scheduler.schedule_start(&mut store, runtime_target.clone(), &mut errors);
         store.runtime_target = Some(runtime_target.clone());
 
-        scheduler.schedule_start(
-            &mut store,
-            UnitId("90_initfs.target".into()),
-            &mut errors,
-        );
+        scheduler.schedule_start(&mut store, UnitId("90_initfs.target".into()), &mut errors);
         scheduler.step(&mut store, &mut init_config());
 
         // switch_root() changes the search path; this fixture uses the same
