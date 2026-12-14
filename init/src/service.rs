@@ -155,72 +155,6 @@ impl Service {
             }
         }
     }
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn notify_is_ready_only_after_the_child_signals() {
-        let service = Service {
-            cmd: "/bin/sh".into(),
-            args: vec!["-c".into(), "printf x >&\"$INIT_NOTIFY\"".into()],
-            envs: BTreeMap::new(),
-            inherit_envs: BTreeSet::new(),
-            type_: ServiceType::Notify,
-            priority: None,
-        };
-
-        assert_eq!(
-            service.spawn(&BTreeMap::new()).unwrap(),
-            ServiceOutcome::Ready
-        );
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn notify_eof_is_a_readiness_failure() {
-        let service = Service {
-            cmd: "/bin/sh".into(),
-            args: vec!["-c".into(), "exit 0".into()],
-            envs: BTreeMap::new(),
-            inherit_envs: BTreeSet::new(),
-            type_: ServiceType::Notify,
-            priority: None,
-        };
-
-        assert!(service.spawn(&BTreeMap::new()).is_err());
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn oneshot_nonzero_exit_is_a_startup_failure() {
-        let service = Service {
-            cmd: "/bin/sh".into(),
-            args: vec!["-c".into(), "exit 23".into()],
-            envs: BTreeMap::new(),
-            inherit_envs: BTreeSet::new(),
-            type_: ServiceType::Oneshot,
-            priority: None,
-        };
-
-        assert!(service.spawn(&BTreeMap::new()).is_err());
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn oneshot_async_reports_started_instead_of_ready() {
-        let service = Service {
-            cmd: "/bin/sh".into(),
-            args: vec!["-c".into(), "exit 0".into()],
-            envs: BTreeMap::new(),
-            inherit_envs: BTreeSet::new(),
-            type_: ServiceType::OneshotAsync,
-            priority: None,
-        };
-
-        assert_eq!(
-            service.spawn(&BTreeMap::new()).unwrap(),
-            ServiceOutcome::Started
-        );
-    }
-
 }
 
 unsafe fn pass_fd(cmd: &mut Command, env: &str, fd: RawFd) {
@@ -241,20 +175,73 @@ unsafe fn pass_fd(cmd: &mut Command, env: &str, fd: RawFd) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn spawn_failure_is_returned_to_the_scheduler() {
-        let service = Service {
-            cmd: std::env::temp_dir()
-                .join(format!("missing-init-service-{}", std::process::id()))
-                .display()
-                .to_string(),
-            args: Vec::new(),
+    fn service(cmd: &str, args: &[&str], type_: ServiceType) -> Service {
+        Service {
+            cmd: cmd.into(),
+            args: args.iter().map(|arg| (*arg).into()).collect(),
             envs: BTreeMap::new(),
             inherit_envs: BTreeSet::new(),
-            type_: ServiceType::Notify,
+            type_,
             priority: None,
-        };
+        }
+    }
+
+    #[test]
+    fn spawn_failure_is_returned_to_the_scheduler() {
+        let missing = std::env::temp_dir()
+            .join(format!("missing-init-service-{}", std::process::id()));
+        let service = service(
+            &missing.display().to_string(),
+            &[],
+            ServiceType::Notify,
+        );
 
         assert!(service.spawn(&BTreeMap::new()).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn notify_is_ready_only_after_the_child_signals() {
+        let service = service(
+            "/bin/sh",
+            &["-c", "printf x >&\"$INIT_NOTIFY\""],
+            ServiceType::Notify,
+        );
+
+        assert_eq!(
+            service.spawn(&BTreeMap::new()).unwrap(),
+            ServiceOutcome::Ready
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn notify_eof_is_a_readiness_failure() {
+        let service = service("/bin/sh", &["-c", "exit 0"], ServiceType::Notify);
+
+        assert!(service.spawn(&BTreeMap::new()).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn oneshot_nonzero_exit_is_a_startup_failure() {
+        let service = service("/bin/sh", &["-c", "exit 23"], ServiceType::Oneshot);
+
+        assert!(service.spawn(&BTreeMap::new()).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn oneshot_async_reports_started_instead_of_ready() {
+        let service = service(
+            "/bin/sh",
+            &["-c", "exit 0"],
+            ServiceType::OneshotAsync,
+        );
+
+        assert_eq!(
+            service.spawn(&BTreeMap::new()).unwrap(),
+            ServiceOutcome::Started
+        );
     }
 }
