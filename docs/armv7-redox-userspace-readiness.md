@@ -80,6 +80,10 @@ Do not treat QEMU's device inventory as proof that Redox drivers are implemented
 
 **Implication:** this branch implements the user-side physically-contiguous non-cacheable DMA contract and explicit ordering points. It relies on the companion kernel alias-maintenance change in [danimesq/kernel#8](https://github.com/danimesq/kernel/pull/8). Neither PR validates H3 DMA/IDMA, and the base ARMv7 target/bootstrap remains a separate integration requirement.
 
+**Host validation:** [base DMA policy run 49249825823](https://github.com/danimesq/base/actions/runs/49249825823) passed on branch commit `d4a69f0e5aa29368eeeee472926da0f2e69ebcf3`. The job ran the `drivers/common` unit tests: **2 passed, 0 failed**, covering page-length rounding and rejection of empty/overflowing lengths. This is host-side validation only: it does not compile the ARMv7-only assembly path, execute DMA against a device, or validate cache coherency on a board. The workflow's follow-up formatting check is being added separately and must pass before it is counted as CI evidence.
+
+**Remaining tracked gates:** [base#3](https://github.com/danimesq/base/issues/3) defines the AArch32 userspace target/syscall/bootstrap contract; [base#4](https://github.com/danimesq/base/issues/4) defines fail-closed Init readiness dependencies; [base#5](https://github.com/danimesq/base/issues/5) tracks H3 CCU/PIO providers and the native PIO-only `sunxi-mmc` daemon.
+
 ### 5. InitFS and startup
 
 - `drivers/initfs.toml` describes PCI device-to-driver matching.
@@ -87,20 +91,21 @@ Do not treat QEMU's device inventory as proof that Redox drivers are implemented
 - `init.initfs.d/40_pcid-spawner-initfs.service` starts the PCI spawner and has a weak dependency on HWD.
 - `init.initfs.d/50_rootfs.service` participates in the root filesystem startup path.
 
-**Implication:** ARMv7 needs a coherent startup path for DT discovery and the chosen storage transport. Merely adding a driver binary to InitFS does not ensure that the device is discovered, matched, started and ready before rootfs is mounted. The complete service dependency graph should be rechecked when implementing the ARM path.
+**Implication:** ARMv7 needs a coherent startup path for DT discovery and the chosen storage transport. Merely adding a driver binary to InitFS does not ensure that the device is discovered, matched, started and ready before rootfs is mounted. The current Init model has only weak dependencies and does not track service readiness/failure as a strong dependency state; see [base#4](https://github.com/danimesq/base/issues/4).
 
 ## 🌈 Recommended implementation order
 
 1. **Freeze the boot contract.** Document the ARMv7 kernel entry ABI, CPU mode/state, MMU/cache state, memory map, FDT address/format, reserved regions and handoff ownership. Keep this aligned with `danimesq/bootloader` and the kernel work.
 2. **Add ARMv7 bootstrap support.** Implement the architecture-specific startup/linker path and target selection. Do not reuse AArch64 assembly or ABI assumptions.
 3. **Define ARMv7 memory/DMA support.** The initial non-cacheable, physically-contiguous allocation and ownership barriers are now implemented; defer cacheable DMA until privileged cache maintenance is available.
-4. **Implement native H3 storage.** Add the Allwinner MMC0 PIO host, connect it through `driver-block`, and keep the QEMU virt/VirtIO-MMIO work as a separate platform track.
-5. **Connect Device Tree discovery to driver startup.** Parse the relevant nodes and ranges, match compatible strings, and start the appropriate drivers.
-6. **Wire the ARMv7 build and InitFS.** Add target checks, build rules, image contents and service ordering only after the driver path is defined.
-7. **Boot-test incrementally.** First prove bootstrap and scheme startup, then block-device enumeration and I/O, then RedoxFS/rootfs, and finally broader userspace services.
+4. **Define H3 providers and native storage.** Implement the typed CCU/PIO dependencies and the PIO-only MMC0 daemon in [base#5](https://github.com/danimesq/base/issues/5); keep QEMU virt/VirtIO-MMIO separate.
+5. **Connect Device Tree discovery to driver startup.** Parse the post-fixup runtime FDT, resolve provider phandles/arguments, match compatible strings, and start the appropriate drivers.
+6. **Make service readiness fail-closed.** Implement strong dependency semantics and board-specific rootfs selection from [base#4](https://github.com/danimesq/base/issues/4).
+7. **Wire the ARMv7 userspace build and InitFS.** Complete the AArch32 ELF/syscall/relibc/bootstrap work in [base#3](https://github.com/danimesq/base/issues/3) before claiming the H3 daemon can boot as a normal Redox userspace service.
+8. **Boot-test incrementally.** First prove bootstrap and scheme startup, then block-device enumeration and I/O, then RedoxFS/rootfs, and finally broader userspace services.
 
 ## 🌈 Scope and confidence
 
-This report records source inspection plus the implementation update dated 2026-12-14. The paired H3 bootloader workflow now reaches the real kernel entry, and the ARMv7 non-cacheable DMA policy has been added in this branch. It does not claim native H3 MMC I/O, mounting rootfs from SD after handoff, completion of ARMv7 userspace bootstrap, or physical-board validation. See `docs/armv7-h3-storage-bringup.md` for the storage contract and acceptance gates.
+This report records source inspection plus the implementation update dated 2026-12-14. The paired H3 bootloader workflow now reaches the real kernel entry, the ARMv7 non-cacheable DMA policy has been added in this branch, and its two host unit tests passed in run 49249825823. It does not claim native H3 MMC I/O, mounting rootfs from SD after handoff, completion of ARMv7 userspace bootstrap, or physical-board validation. The permanent DMA contract is in [danimesq/kernel/docs/ARMV7-DMA-COHERENCY.md](https://github.com/danimesq/kernel/blob/armv7-dma-cache-alias-maintenance/docs/ARMV7-DMA-COHERENCY.md); see also `docs/armv7-h3-storage-bringup.md` and tracked gates [#3](https://github.com/danimesq/base/issues/3), [#4](https://github.com/danimesq/base/issues/4) and [#5](https://github.com/danimesq/base/issues/5).
 
 Before implementation, re-check the current kernel and bootloader branches and inspect the PCI scheme's configuration-space assumptions and any DT PCI-host-bridge support. Those details can affect whether PCI devices are also available on a particular ARM board; they do not remove the need for MMIO support on a QEMU platform that exposes VirtIO-MMIO devices.
