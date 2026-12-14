@@ -520,6 +520,37 @@ mod tests {
     }
 
     #[test]
+    fn production_initfs_dependency_graph_loads_through_rootfs() {
+        let repository_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("Init crate must live directly under the repository root");
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(repository_root.join("init.initfs.d"));
+
+        let runtime_target = UnitId("00_runtime.target".into());
+        let mut errors = Vec::new();
+        let runtime_units = store.load_units(runtime_target.clone(), &mut errors);
+
+        assert!(errors.is_empty(), "runtime target load errors: {errors:?}");
+        assert!(runtime_units.contains(&runtime_target));
+        assert!(!store.is_load_failed(&runtime_target));
+
+        // Mirror main(): the runtime target is loaded before it becomes the
+        // default weak dependency of the remaining initfs units.
+        store.runtime_target = Some(runtime_target);
+
+        let initfs_target = UnitId("90_initfs.target".into());
+        let initfs_units = store.load_units(initfs_target.clone(), &mut errors);
+
+        assert!(errors.is_empty(), "initfs target load errors: {errors:?}");
+        assert!(initfs_units.contains(&UnitId("40_drivers.target".into())));
+        assert!(initfs_units.contains(&UnitId("50_rootfs.service".into())));
+        assert!(initfs_units.contains(&initfs_target));
+        assert!(!store.is_load_failed(&initfs_target));
+    }
+
+    #[test]
     fn production_init_unit_files_parse_with_the_current_schema() {
         let repository_root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
