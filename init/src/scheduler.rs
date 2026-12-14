@@ -101,11 +101,7 @@ impl Scheduler {
 
             match job.kind {
                 JobKind::Start => {
-                    let required_dependencies = unit_store
-                        .unit(&job.unit)
-                        .info
-                        .requires
-                        .clone();
+                    let required_dependencies = unit_store.unit(&job.unit).info.requires.clone();
 
                     let mut waiting_for = None;
                     let mut blocked_by = None;
@@ -133,10 +129,8 @@ impl Scheduler {
                                 break;
                             }
                             Some(UnitState::Failed) => {
-                                blocked_by = Some(format!(
-                                    "required dependency {} failed",
-                                    dependency_id.0
-                                ));
+                                blocked_by =
+                                    Some(format!("required dependency {} failed", dependency_id.0));
                                 break;
                             }
                             Some(UnitState::Skipped) => {
@@ -252,10 +246,11 @@ fn run(unit: &Unit, config: &mut InitConfig) -> io::Result<ServiceOutcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
 
     static NEXT_TEMP_DIR: AtomicUsize = AtomicUsize::new(0);
 
@@ -292,11 +287,7 @@ mod tests {
     #[test]
     fn required_target_is_started_before_dependent() {
         let dir = temp_config_dir();
-        write_unit(
-            &dir,
-            "root.target",
-            &target("[\"dep.target\"]", ""),
-        );
+        write_unit(&dir, "root.target", &target("[\"dep.target\"]", ""));
         write_unit(&dir, "dep.target", &target("[]", ""));
 
         let mut store = UnitStore::new();
@@ -307,8 +298,14 @@ mod tests {
         scheduler.step(&mut store, &mut init_config());
 
         assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(scheduler.states.get(&UnitId("dep.target".into())), Some(&UnitState::Ready));
-        assert_eq!(scheduler.states.get(&UnitId("root.target".into())), Some(&UnitState::Ready));
+        assert_eq!(
+            scheduler.states.get(&UnitId("dep.target".into())),
+            Some(&UnitState::Ready)
+        );
+        assert_eq!(
+            scheduler.states.get(&UnitId("root.target".into())),
+            Some(&UnitState::Ready)
+        );
 
         fs::remove_dir_all(dir).unwrap();
     }
@@ -316,15 +313,14 @@ mod tests {
     #[test]
     fn condition_filtered_required_unit_blocks_dependent() {
         let dir = temp_config_dir();
-        write_unit(
-            &dir,
-            "root.target",
-            &target("[\"dep.target\"]", ""),
-        );
+        write_unit(&dir, "root.target", &target("[\"dep.target\"]", ""));
         write_unit(
             &dir,
             "dep.target",
-            &target("[]", "condition_architecture = [\"no-such-architecture\"]\n"),
+            &target(
+                "[]",
+                "condition_architecture = [\"no-such-architecture\"]\n",
+            ),
         );
 
         let mut store = UnitStore::new();
@@ -334,8 +330,14 @@ mod tests {
         scheduler.schedule_start(&mut store, UnitId("root.target".into()), &mut errors);
         scheduler.step(&mut store, &mut init_config());
 
-        assert_eq!(scheduler.states.get(&UnitId("dep.target".into())), Some(&UnitState::Skipped));
-        assert_eq!(scheduler.states.get(&UnitId("root.target".into())), Some(&UnitState::Failed));
+        assert_eq!(
+            scheduler.states.get(&UnitId("dep.target".into())),
+            Some(&UnitState::Skipped)
+        );
+        assert_eq!(
+            scheduler.states.get(&UnitId("root.target".into())),
+            Some(&UnitState::Failed)
+        );
 
         fs::remove_dir_all(dir).unwrap();
     }
@@ -377,11 +379,7 @@ mod tests {
     #[test]
     fn service_start_failure_blocks_strong_dependent() {
         let dir = temp_config_dir();
-        write_unit(
-            &dir,
-            "root.target",
-            &target("[\"broken.service\"]", ""),
-        );
+        write_unit(&dir, "root.target", &target("[\"broken.service\"]", ""));
         write_unit(
             &dir,
             "broken.service",
