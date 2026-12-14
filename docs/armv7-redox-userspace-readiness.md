@@ -65,7 +65,7 @@ Do not treat QEMU's device inventory as proof that Redox drivers are implemented
 - This kernel-side maintenance is local to the current single-core ARMv7 bring-up. Enabling SMP requires a cache-maintenance rendezvous across all online CPUs. Drivers must access the buffer only through the non-cacheable mapping while they own it. A cacheable DMA mode still needs privileged, direction-aware maintenance and explicit alias handling.
 - The H3 MMC path should begin with PIO and must not depend on DMA or IDMA.
 
-**Implication:** this branch implements the user-side physically-contiguous non-cacheable DMA contract and explicit ordering points. It relies on the companion kernel alias-maintenance change in [danimesq/kernel#8](https://github.com/danimesq/kernel/pull/1). Neither PR validates H3 DMA/IDMA, and the base ARMv7 target/bootstrap remains a separate integration requirement.
+**Implication:** this branch implements the user-side physically-contiguous non-cacheable DMA contract and explicit ordering points. It relies on the companion kernel alias-maintenance change in [danimesq/kernel#8](https://github.com/danimesq/kernel/pull/8). Neither PR validates H3 DMA/IDMA, and the base ARMv7 target/bootstrap remains a separate integration requirement.
 
 ### 5. InitFS and startup
 
