@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::{env, io, iter};
 
 use crate::InitConfig;
+use crate::service::ServiceOutcome;
 use crate::unit::UnitId;
 
 pub fn subst_env(arg: &str) -> String {
@@ -12,11 +13,16 @@ pub fn subst_env(arg: &str) -> String {
     }
 }
 
-pub struct Script(pub Vec<Command>, pub Vec<UnitId>);
+pub struct Script {
+    pub commands: Vec<Command>,
+    pub requires: Vec<UnitId>,
+    pub requires_weak: Vec<UnitId>,
+}
 
 impl Script {
     pub fn from_str(config: &str, errors: &mut Vec<String>) -> io::Result<Script> {
-        let mut cmds = vec![];
+        let mut commands = vec![];
+        let mut requires = vec![];
         let mut requires_weak = vec![];
 
         for line_raw in config.lines() {
@@ -27,14 +33,22 @@ impl Script {
 
             let args = line.split(' ').map(subst_env);
 
-            match Command::parse(args, &mut requires_weak) {
+            match Command::parse(args, &mut requires, &mut requires_weak) {
                 Ok(None) => {}
-                Ok(Some(cmd)) => cmds.push(cmd),
+                Ok(Some(command)) => commands.push(command),
                 Err(err) => errors.push(err),
             }
         }
 
-        Ok(Script(cmds, requires_weak))
+        Ok(Script {
+            commands,
+            requires,
+            requires_weak,
+        })
+    }
+
+    pub fn supports_strong_readiness(&self) -> bool {
+        self.commands.iter().all(Command::supports_strong_readiness)
     }
 }
 
@@ -53,6 +67,7 @@ enum CommandKind {
 impl Command {
     fn parse(
         mut args: impl Iterator<Item = String>,
+        requires: &mut Vec<UnitId>,
         requires_weak: &mut Vec<UnitId>,
     ) -> Result<Option<Command>, String> {
         let Some(cmd) = args.next() else {
@@ -60,6 +75,10 @@ impl Command {
         };
 
         match cmd.as_str() {
+            "requires" => {
+                requires.extend(args.map(UnitId));
+                Ok(None)
+            }
             "requires_weak" => {
                 requires_weak.extend(args.map(UnitId));
                 Ok(None)
@@ -81,7 +100,11 @@ impl Command {
         }
     }
 
-    pub fn run(&self, config: &mut InitConfig) {
+    fn supports_strong_readiness(&self) -> bool {
+        !matches!(&self.kind, CommandKind::OneshotAsync)
+    }
+
+    pub fn run(&self, config: &mut InitConfig) -> io::Result<ServiceOutcome> {
         let Command { process, kind } = self;
 
         if config.skip_cmd.contains(&process.cmd) {
@@ -90,7 +113,7 @@ impl Command {
                 process.cmd,
                 process.args.join(" ")
             );
-            return;
+            return Ok(ServiceOutcome::Skipped);
         }
 
         let mut command = std::process::Command::new(&process.cmd);
@@ -99,26 +122,20 @@ impl Command {
         command.envs(&config.envs).envs(&process.envs);
         command.current_dir(&config.cwd);
 
-        let mut child = match command.spawn() {
-            Ok(child) => child,
-            Err(err) => {
-                eprintln!("init: failed to execute {:?}: {}", command, err);
-                return;
-            }
-        };
+        let mut child = command.spawn()?;
 
         match kind {
-            CommandKind::Oneshot => match child.wait() {
-                Ok(exit_status) => {
-                    if !exit_status.success() {
-                        eprintln!("init: {command:?} failed with {exit_status}");
-                    }
+            CommandKind::Oneshot => {
+                let exit_status = child.wait()?;
+                if exit_status.success() {
+                    Ok(ServiceOutcome::Ready)
+                } else {
+                    Err(io::Error::other(format!(
+                        "{command:?} exited unsuccessfully: {exit_status}"
+                    )))
                 }
-                Err(err) => {
-                    eprintln!("init: failed to wait for {:?}: {}", command, err)
-                }
-            },
-            CommandKind::OneshotAsync => {}
+            }
+            CommandKind::OneshotAsync => Ok(ServiceOutcome::Started),
         }
     }
 }
@@ -160,5 +177,39 @@ impl Process {
         } else {
             Err("no command given".to_owned())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_strong_and_weak_dependencies_separately() {
+        let mut errors = Vec::new();
+        let script = Script::from_str(
+            "requires storage.service network.target\nrequires_weak logd.service\n",
+            &mut errors,
+        )
+        .unwrap();
+
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(
+            script.requires,
+            vec![
+                UnitId("storage.service".into()),
+                UnitId("network.target".into())
+            ]
+        );
+        assert_eq!(script.requires_weak, vec![UnitId("logd.service".into())]);
+    }
+
+    #[test]
+    fn asynchronous_commands_are_not_strong_readiness_providers() {
+        let mut errors = Vec::new();
+        let script = Script::from_str("nowait worker --background\n", &mut errors).unwrap();
+
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!script.supports_strong_readiness());
     }
 }

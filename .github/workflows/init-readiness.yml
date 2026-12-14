@@ -7,6 +7,8 @@ on:
       - ci/init-readiness-workflow
     paths:
       - "init/**"
+      - "init.d/**"
+      - "init.initfs.d/**"
       - "config/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -17,12 +19,19 @@ on:
       - main
     paths:
       - "init/**"
+      - "init.d/**"
+      - "init.initfs.d/**"
       - "config/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - ".github/workflows/init-readiness.yml"
   workflow_dispatch:
+
+# Cancel obsolete runs for the same PR so only the newest head consumes CI.
+concurrency:
+  group: init-readiness-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -33,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Match rust-toolchain.toml and install rustfmt, which is not pinned there.
       - name: Install rustfmt for the pinned nightly
@@ -46,3 +55,22 @@ jobs:
       # claiming an end-to-end Redox boot or Orange Pi H3 validation.
       - name: Run Init host tests
         run: cargo test --locked --manifest-path init/Cargo.toml
+
+  init-redox-target-check:
+    name: Init x86_64 Redox target check
+    runs-on: ubuntu-latest
+    # This is the same prebuilt Redoxer environment used by the Redox CI.
+    # It already contains Redoxer and its target toolchain, avoiding a runtime
+    # download from static.redox-os.org inside every pull request.
+    container:
+      image: redoxos/redoxer:latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Check Init for x86_64 Redox
+        env:
+          HOME: /root
+          REDOXER_TOOLCHAIN: /root/.redoxer/x86_64-unknown-redox/toolchain
+          TARGET: x86_64-unknown-redox
+        run: redoxer check --locked --manifest-path init/Cargo.toml

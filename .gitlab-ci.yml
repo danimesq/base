@@ -46,3 +46,9 @@ boot:
     needs: [x86_64]
     script:
         - timeout -s KILL 9m ./check.sh --test
+
+init:readiness:
+    stage: test
+    needs: [x86_64]
+    script:
+        - cargo test --locked --manifest-path init/Cargo.toml
