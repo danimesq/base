@@ -372,6 +372,106 @@ impl RuntimeFdt {
 mod tests {
     use super::{decode_string_list, read_cells, RuntimeFdt};
 
+    fn push_word(output: &mut Vec<u8>, value: u32) {
+        output.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn begin_node(output: &mut Vec<u8>, name: &str) {
+        push_word(output, 1);
+        output.extend_from_slice(name.as_bytes());
+        output.push(0);
+        while output.len() % 4 != 0 {
+            output.push(0);
+        }
+    }
+
+    fn end_node(output: &mut Vec<u8>) {
+        push_word(output, 2);
+    }
+
+    fn property(output: &mut Vec<u8>, name_offset: u32, value: &[u8]) {
+        push_word(output, 3);
+        push_word(output, value.len() as u32);
+        push_word(output, name_offset);
+        output.extend_from_slice(value);
+        while output.len() % 4 != 0 {
+            output.push(0);
+        }
+    }
+
+    fn cell(value: u32) -> [u8; 4] {
+        value.to_be_bytes()
+    }
+
+    fn fixture() -> Vec<u8> {
+        let names = [
+            "#address-cells",
+            "#size-cells",
+            "phandle",
+            "#clock-cells",
+            "compatible",
+            "status",
+            "reg",
+            "clocks",
+        ];
+        let mut strings = Vec::new();
+        let mut offsets = Vec::new();
+        for name in names {
+            offsets.push(strings.len() as u32);
+            strings.extend_from_slice(name.as_bytes());
+            strings.push(0);
+        }
+
+        let mut structure = Vec::new();
+        begin_node(&mut structure, "");
+        property(&mut structure, offsets[0], &cell(1));
+        property(&mut structure, offsets[1], &cell(1));
+
+        begin_node(&mut structure, "clock-controller");
+        property(&mut structure, offsets[2], &cell(7));
+        property(&mut structure, offsets[3], &cell(1));
+        end_node(&mut structure);
+
+        begin_node(&mut structure, "mmc@1c0f000");
+        property(&mut structure, offsets[4], b"allwinner,sun7i-a20-mmc\0");
+        property(&mut structure, offsets[5], b"okay\0");
+        let mut reg = Vec::new();
+        reg.extend_from_slice(&cell(0x01c0_f000));
+        reg.extend_from_slice(&cell(0x1000));
+        property(&mut structure, offsets[6], &reg);
+        let mut clocks = Vec::new();
+        clocks.extend_from_slice(&cell(7));
+        clocks.extend_from_slice(&cell(3));
+        property(&mut structure, offsets[7], &clocks);
+        end_node(&mut structure);
+
+        end_node(&mut structure);
+        push_word(&mut structure, 9);
+
+        let structure_offset = 56usize;
+        let strings_offset = structure_offset + structure.len();
+        let total_size = strings_offset + strings.len();
+        let mut blob = Vec::with_capacity(total_size);
+        for value in [
+            0xd00d_feed,
+            total_size as u32,
+            structure_offset as u32,
+            strings_offset as u32,
+            40,
+            17,
+            16,
+            0,
+            strings.len() as u32,
+            structure.len() as u32,
+        ] {
+            push_word(&mut blob, value);
+        }
+        blob.extend_from_slice(&[0; 16]); // Empty memory-reservation map.
+        blob.extend_from_slice(&structure);
+        blob.extend_from_slice(&strings);
+        blob
+    }
+
     #[test]
     fn decodes_big_endian_64_bit_cells() {
         let data = [0x00, 0x00, 0x00, 0x01, 0x23, 0x45, 0x67, 0x89];
@@ -388,8 +488,29 @@ mod tests {
 
     #[test]
     fn decodes_nul_separated_compatible_strings() {
-        assert_eq!(decode_string_list(b"allwinner,sun7i-a20-mmc\0vendor,other\0"),
-            vec!["allwinner,sun7i-a20-mmc", "vendor,other"]);
+        assert_eq!(
+            decode_string_list(b"allwinner,sun7i-a20-mmc\0vendor,other\0"),
+            vec!["allwinner,sun7i-a20-mmc", "vendor,other"]
+        );
+    }
+
+    #[test]
+    fn parses_runtime_tree_and_decodes_mmc_resources() {
+        let fdt = RuntimeFdt::parse(&fixture()).unwrap();
+        let mmc = fdt.node_index_by_path("/mmc@1c0f000").unwrap();
+        assert!(fdt.nodes[mmc].enabled);
+        assert_eq!(fdt.nodes[mmc].compatible(), vec!["allwinner,sun7i-a20-mmc"]);
+
+        let reg = fdt.reg_ranges(mmc).unwrap();
+        assert_eq!(reg.len(), 1);
+        assert_eq!(reg[0].address, 0x01c0_f000);
+        assert_eq!(reg[0].size, 0x1000);
+
+        let providers = fdt.provider_references(mmc).unwrap();
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].property, "clocks");
+        assert_eq!(providers[0].provider_path, "/clock-controller");
+        assert_eq!(providers[0].arguments, vec![3]);
     }
 
     #[test]
