@@ -526,7 +526,9 @@ mod tests {
             .expect("Init crate must live directly under the repository root");
 
         let mut store = UnitStore::new();
-        store.config_dirs.push(repository_root.join("init.initfs.d"));
+        store
+            .config_dirs
+            .push(repository_root.join("init.initfs.d"));
 
         let runtime_target = UnitId("00_runtime.target".into());
         let mut errors = Vec::new();
