@@ -311,6 +311,89 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn main_startup_sequence_preserves_scheduler_state_across_switch_root() {
+        let dir = temp_config_dir();
+
+        write_unit(
+            &dir,
+            "00_logd.service",
+            "[unit]\ndefault_dependencies = false\n\
+             [service]\ncmd = \"/bin/sh\"\nargs = [\"-c\", \"exit 0\"]\ntype = \"oneshot\"\n",
+        );
+        write_unit(
+            &dir,
+            "00_runtime.target",
+            &target(
+                "[]",
+                "requires_weak = [\"00_logd.service\"]\n",
+            ),
+        );
+        write_unit(&dir, "40_drivers.target", &target("[]", ""));
+        write_unit(
+            &dir,
+            "50_rootfs.service",
+            "[unit]\nrequires_weak = [\"40_drivers.target\"]\n\
+             [service]\ncmd = \"/bin/sh\"\nargs = [\"-c\", \"exit 0\"]\ntype = \"oneshot\"\n",
+        );
+        write_unit(
+            &dir,
+            "90_initfs.target",
+            &target("[]", "requires_weak = [\"50_rootfs.service\"]\n"),
+        );
+        write_unit(&dir, "post-rootfs.target", "[unit]\n");
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(dir.clone());
+        let mut scheduler = Scheduler::new();
+
+        // Match main(): start logd before switching stdio to its scheme.
+        let mut errors = Vec::new();
+        scheduler.schedule_start(&mut store, UnitId("00_logd.service".into()), &mut errors);
+        scheduler.step(&mut store, &mut init_config());
+
+        // Queue runtime before setting the default weak dependency for later units.
+        let runtime_target = UnitId("00_runtime.target".into());
+        scheduler.schedule_start(&mut store, runtime_target.clone(), &mut errors);
+        store.runtime_target = Some(runtime_target.clone());
+
+        scheduler.schedule_start(
+            &mut store,
+            UnitId("90_initfs.target".into()),
+            &mut errors,
+        );
+        scheduler.step(&mut store, &mut init_config());
+
+        // switch_root() changes the search path; this fixture uses the same
+        // directory, but the scheduler and loaded runtime state remain intact.
+        store.config_dirs = vec![dir.clone()];
+        scheduler.schedule_start(
+            &mut store,
+            UnitId("post-rootfs.target".into()),
+            &mut errors,
+        );
+        scheduler.step(&mut store, &mut init_config());
+
+        assert!(errors.is_empty(), "startup sequence load errors: {errors:?}");
+        for name in [
+            "00_logd.service",
+            "00_runtime.target",
+            "40_drivers.target",
+            "50_rootfs.service",
+            "90_initfs.target",
+            "post-rootfs.target",
+        ] {
+            assert_eq!(
+                scheduler.states.get(&UnitId(name.into())),
+                Some(&UnitState::Ready),
+                "{name} did not become ready"
+            );
+        }
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn condition_filtered_required_unit_blocks_dependent() {
         let dir = temp_config_dir();
