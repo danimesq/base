@@ -18,7 +18,6 @@ const HEADER_SIZE: usize = 40;
 
 #[derive(Debug, Clone)]
 pub struct RuntimeNode {
-    pub name: String,
     pub path: String,
     pub parent: Option<usize>,
     pub children: Vec<usize>,
@@ -192,7 +191,6 @@ impl RuntimeFdt {
                     };
                     let index = nodes.len();
                     nodes.push(RuntimeNode {
-                        name,
                         path,
                         parent,
                         children: Vec::new(),
@@ -286,10 +284,6 @@ impl RuntimeFdt {
         }
 
         Ok(Self { nodes, phandles })
-    }
-
-    pub fn phandle_node(&self, handle: u32) -> Option<&RuntimeNode> {
-        self.phandles.get(&handle).map(|index| &self.nodes[*index])
     }
 
     fn cell_count(
