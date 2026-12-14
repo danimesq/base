@@ -101,6 +101,13 @@ fn page_aligned_len(length: usize) -> Result<usize> {
         .ok_or_else(|| libredox::error::Error::new(libredox::errno::EINVAL))
 }
 
+fn validate_dma_alignment(alignment: usize) -> Result<()> {
+    if alignment > PAGE_SIZE {
+        return Err(libredox::error::Error::new(libredox::errno::EINVAL));
+    }
+    Ok(())
+}
+
 /// Allocates a chunk of physical memory for DMA, and then maps it to virtual memory.
 ///
 /// # Arguments
@@ -131,7 +138,11 @@ fn alloc_and_map(length: usize, handle: &VirtaddrTranslationHandle) -> Result<(u
             prot: flag::PROT_READ | flag::PROT_WRITE,
         })?;
         let phys = match handle.translate(virt as usize) {
-            Ok(phys) => phys,
+            Ok(phys) if phys.is_multiple_of(PAGE_SIZE) => phys,
+            Ok(_) => {
+                let _ = libredox::call::munmap(virt as *mut (), length);
+                return Err(libredox::error::Error::new(libredox::errno::EINVAL));
+            }
             Err(error) => {
                 let _ = libredox::call::munmap(virt as *mut (), length);
                 return Err(error);
@@ -215,6 +226,7 @@ impl<T> Dma<T> {
     /// - A '[Ok] (`[Dma]<[MaybeUninit]<T>>`)' containing the allocated and zeroized memory
     /// - An '[Err]' containing an error.
     pub fn zeroed() -> Result<Dma<MaybeUninit<T>>> {
+        validate_dma_alignment(mem::align_of::<T>())?;
         let aligned_len = page_aligned_len(size_of::<T>())?;
         let (phys, virt) = alloc_and_map(aligned_len, &VIRTTOPHYS_HANDLE)?;
         Ok(Dma {
@@ -299,7 +311,7 @@ impl<T: ?Sized> Dma<T> {
 // to the respective functions
 #[cfg(test)]
 mod tests {
-    use super::{page_aligned_len, PAGE_SIZE};
+    use super::{page_aligned_len, validate_dma_alignment, PAGE_SIZE};
 
     #[test]
     fn page_alignment_rounds_up_without_changing_aligned_lengths() {
@@ -311,6 +323,8 @@ mod tests {
     fn page_alignment_rejects_empty_and_overflowing_lengths() {
         assert!(page_aligned_len(0).is_err());
         assert!(page_aligned_len(usize::MAX).is_err());
+        assert!(validate_dma_alignment(PAGE_SIZE * 2).is_err());
+        assert!(validate_dma_alignment(PAGE_SIZE).is_ok());
     }
 }
 
@@ -325,6 +339,7 @@ impl<T> Dma<[T]> {
     ///
     /// - 'count: [usize]' - The number of elements of type T in the allocated slice.
     pub fn zeroed_slice(count: usize) -> Result<Dma<[MaybeUninit<T>]>> {
+        validate_dma_alignment(mem::align_of::<T>())?;
         let byte_len = count
             .checked_mul(size_of::<T>())
             .ok_or_else(|| libredox::error::Error::new(libredox::errno::EINVAL))?;
