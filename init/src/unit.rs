@@ -530,17 +530,24 @@ mod tests {
             .config_dirs
             .push(repository_root.join("init.initfs.d"));
 
-        let runtime_target = UnitId("00_runtime.target".into());
+        // Mirror main(): logd is loaded first so its Scheme can become stdio.
+        let logd = UnitId("00_logd.service".into());
         let mut errors = Vec::new();
+        let logd_units = store.load_units(logd.clone(), &mut errors);
+        assert!(errors.is_empty(), "logd load errors: {errors:?}");
+        assert!(logd_units.contains(&logd));
+
+        // Then Init loads the runtime target and makes it the default weak
+        // dependency for the remaining initfs units.
+        let runtime_target = UnitId("00_runtime.target".into());
         let runtime_units = store.load_units(runtime_target.clone(), &mut errors);
 
         assert!(errors.is_empty(), "runtime target load errors: {errors:?}");
         assert!(runtime_units.contains(&runtime_target));
+        assert!(runtime_units.contains(&logd));
         assert!(!store.is_load_failed(&runtime_target));
 
-        // Mirror main(): the runtime target is loaded before it becomes the
-        // default weak dependency of the remaining initfs units.
-        store.runtime_target = Some(runtime_target);
+        store.runtime_target = Some(runtime_target.clone());
 
         let initfs_target = UnitId("90_initfs.target".into());
         let initfs_units = store.load_units(initfs_target.clone(), &mut errors);
@@ -548,8 +555,79 @@ mod tests {
         assert!(errors.is_empty(), "initfs target load errors: {errors:?}");
         assert!(initfs_units.contains(&UnitId("40_drivers.target".into())));
         assert!(initfs_units.contains(&UnitId("50_rootfs.service".into())));
+        assert!(initfs_units.contains(&runtime_target));
         assert!(initfs_units.contains(&initfs_target));
         assert!(!store.is_load_failed(&initfs_target));
+
+        // Check the actual dependency-first order, not merely graph membership.
+        let position = |name: &str| {
+            initfs_units
+                .iter()
+                .position(|unit| unit.0 == name)
+                .unwrap_or_else(|| panic!("{} missing from initfs graph: {initfs_units:?}", name))
+        };
+        assert!(position("00_runtime.target") < position("40_drivers.target"));
+        assert!(position("40_drivers.target") < position("50_rootfs.service"));
+        assert!(position("50_rootfs.service") < position("90_initfs.target"));
+    }
+
+    #[test]
+    fn production_rootfs_init_units_resolve_their_dependency_closures() {
+        let repository_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("Init crate must live directly under the repository root");
+
+        let mut store = UnitStore::new();
+        store
+            .config_dirs
+            .push(repository_root.join("init.initfs.d"));
+
+        // Keep the units that main() loaded before switch_root, then point new
+        // lookups at the post-rootfs init.d directory, just like switch_root().
+        let runtime_target = UnitId("00_runtime.target".into());
+        let mut errors = Vec::new();
+        store.load_units(runtime_target.clone(), &mut errors);
+        assert!(errors.is_empty(), "runtime target load errors: {errors:?}");
+        store.runtime_target = Some(runtime_target);
+        store.config_dirs = vec![repository_root.join("init.d")];
+
+        let init_dir = repository_root.join("init.d");
+        let mut checked_roots = 0;
+
+        for entry in fs::read_dir(&init_dir)
+            .unwrap_or_else(|err| panic!("failed to read {}: {err}", init_dir.display()))
+        {
+            let entry = entry.expect("failed to read init.d entry");
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+
+            let filename = entry
+                .file_name()
+                .into_string()
+                .expect("unit filenames must be valid UTF-8");
+
+            // main() leaves template definitions dormant until an instance is
+            // explicitly requested by another unit.
+            if filename.contains('@') {
+                continue;
+            }
+
+            let mut errors = Vec::new();
+            let loaded = store.load_units(UnitId(filename.clone()), &mut errors);
+            assert!(
+                !loaded.is_empty(),
+                "post-rootfs unit {filename} did not load"
+            );
+            assert!(
+                errors.is_empty(),
+                "post-rootfs unit {filename} dependency errors: {errors:?}"
+            );
+            checked_roots += 1;
+        }
+
+        assert!(checked_roots > 0, "no post-rootfs Init units were checked");
     }
 
     #[test]
