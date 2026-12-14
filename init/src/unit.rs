@@ -174,7 +174,8 @@ impl UnitStore {
             if !dependency_ready || !dependency_supports_readiness {
                 if !dependency_supports_readiness && self.units.contains_key(&dependency_id) {
                     errors.push(format!(
-                        "{}: required dependency {} does not provide synchronous readiness; OneshotAsync cannot be used by requires",
+                        "{}: required dependency {} does not provide synchronous readiness; \
+                         OneshotAsync cannot be used by requires",
                         unit_id.0, dependency_id.0
                     ));
                 }
@@ -405,7 +406,8 @@ mod tests {
 
     fn target(requires: &str, requires_weak: &str) -> String {
         format!(
-            "[unit]\ndefault_dependencies = false\nrequires = {requires}\nrequires_weak = {requires_weak}\n"
+            "[unit]\ndefault_dependencies = false\nrequires = {requires}\n\\
+             requires_weak = {requires_weak}\n"
         )
     }
 
@@ -535,7 +537,8 @@ mod tests {
         write_unit(
             &dir,
             "async.service",
-            "[unit]\ndefault_dependencies = false\n[service]\ncmd = \"async-worker\"\ntype = \"oneshot_async\"\n",
+            "[unit]\ndefault_dependencies = false\n\\
+             [service]\ncmd = \"async-worker\"\ntype = \"oneshot_async\"\n",
         );
 
         let mut store = UnitStore::new();
