@@ -43,7 +43,7 @@ There is one critical aliasing detail: the kernel also maps ordinary RAM through
 
 That kernel maintenance is local to the current single-core ARMv7 bring-up. Before enabling SMP, cache maintenance must rendezvous across all online CPUs. Drivers must use only the non-cacheable mapping while they own the DMA buffer. A future cacheable DMA mode needs a privileged, direction-aware cache-maintenance contract, cache-line alignment from the ARM cache-type register, and explicit alias handling. Do not enable it by changing `DMA_MEMTY` alone.
 
-The kernel-side alias fix is tracked in [danimesq/kernel#8](https://github.com/danimesq/kernel/pull/1).
+The kernel-side alias fix is tracked in [danimesq/kernel#8](https://github.com/danimesq/kernel/pull/8).
 
 The H3 SD/MMC path starts with PIO and does not consume the DMA API. The DMA change is a platform foundation for later controllers, not evidence that H3 IDMA works.
 
