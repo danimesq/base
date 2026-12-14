@@ -43,11 +43,11 @@ const DMA_MEMTY: MemoryType = {
 #[inline]
 fn dma_write_barrier() {
     compiler_fence(Ordering::Release);
-    #[cfg(target_arch = "arm")]
+    #[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
     unsafe {
         core::arch::asm!("dmb sy", options(nostack, preserves_flags));
     }
-    #[cfg(not(target_arch = "arm"))]
+    #[cfg(not(any(target_arch = "arm", target_arch = "aarch64")))]
     fence(Ordering::Release);
 }
 
@@ -57,11 +57,11 @@ fn dma_write_barrier() {
 /// orders the subsequent CPU reads; it does not wait for the device to complete.
 #[inline]
 fn dma_read_barrier() {
-    #[cfg(target_arch = "arm")]
+    #[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
     unsafe {
         core::arch::asm!("dmb sy", options(nostack, preserves_flags));
     }
-    #[cfg(not(target_arch = "arm"))]
+    #[cfg(not(any(target_arch = "arm", target_arch = "aarch64")))]
     fence(Ordering::Acquire);
     compiler_fence(Ordering::Acquire);
 }
