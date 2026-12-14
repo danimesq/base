@@ -196,7 +196,13 @@ mod tests {
         .unwrap();
 
         assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(script.requires, vec![UnitId("storage.service".into()), UnitId("network.target".into())]);
+        assert_eq!(
+            script.requires,
+            vec![
+                UnitId("storage.service".into()),
+                UnitId("network.target".into())
+            ]
+        );
         assert_eq!(script.requires_weak, vec![UnitId("logd.service".into())]);
     }
 
