@@ -148,10 +148,7 @@ impl UnitStore {
 
         let (requires, requires_weak) = {
             let unit = self.unit(&unit_id);
-            (
-                unit.info.requires.clone(),
-                unit.info.requires_weak.clone(),
-            )
+            (unit.info.requires.clone(), unit.info.requires_weak.clone())
         };
 
         let mut strong_dependencies_ready = true;
@@ -263,9 +260,7 @@ impl Unit {
     pub fn supports_strong_readiness(&self) -> bool {
         match &self.kind {
             UnitKind::LegacyScript { script } => script.supports_strong_readiness(),
-            UnitKind::Service { service } => {
-                !matches!(&service.type_, ServiceType::OneshotAsync)
-            }
+            UnitKind::Service { service } => !matches!(&service.type_, ServiceType::OneshotAsync),
             UnitKind::Target {} => true,
         }
     }
@@ -385,17 +380,16 @@ impl Unit {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
 
     static NEXT_TEMP_DIR: AtomicUsize = AtomicUsize::new(0);
 
     fn temp_config_dir() -> PathBuf {
         let id = NEXT_TEMP_DIR.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "redox-init-unit-tests-{}-{id}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("redox-init-unit-tests-{}-{id}", std::process::id()));
         fs::create_dir_all(&path).unwrap();
         path
     }
@@ -432,7 +426,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-
     #[test]
     fn weak_dependencies_keep_the_legacy_reverse_declaration_order() {
         let dir = temp_config_dir();
@@ -461,7 +454,6 @@ mod tests {
 
         fs::remove_dir_all(dir).unwrap();
     }
-
 
     #[test]
     fn missing_strong_dependency_fails_closed() {
@@ -492,7 +484,11 @@ mod tests {
 
         assert!(store.is_load_failed(&UnitId("root.target".into())));
         assert!(store.is_load_failed(&UnitId("dep.target".into())));
-        assert!(errors.iter().any(|error| error.contains("strong dependency cycle")));
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("strong dependency cycle"))
+        );
 
         fs::remove_dir_all(dir).unwrap();
     }
