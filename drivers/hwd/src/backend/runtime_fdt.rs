@@ -73,7 +73,7 @@ fn error(message: impl Into<String>) -> Box<dyn Error> {
 }
 
 fn read_u32(data: &[u8], offset: usize) -> Result<u32, Box<dyn Error>> {
-    let bytes = data.get(offset..offset.checked_add(4).ok_or("offset overflow")?)
+    let bytes = data.get(offset..offset.checked_add(4).ok_or_else(|| error("FDT field offset overflow"))?)
         .ok_or_else(|| error("truncated 32-bit FDT field"))?;
     Ok(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
@@ -137,8 +137,12 @@ impl RuntimeFdt {
             return Err(error("unsupported FDT version or invalid total size"));
         }
 
-        let structure = checked_slice(blob, structure_offset, structure_size)?;
-        let strings = checked_slice(blob, strings_offset, strings_size)?;
+        let bounded_blob = checked_slice(blob, 0, total_size)?;
+        if structure_offset < HEADER_SIZE || strings_offset < HEADER_SIZE {
+            return Err(error("FDT blocks overlap the header"));
+        }
+        let structure = checked_slice(bounded_blob, structure_offset, structure_size)?;
+        let strings = checked_slice(bounded_blob, strings_offset, strings_size)?;
         let mut nodes: Vec<RuntimeNode> = Vec::new();
         let mut stack: Vec<usize> = Vec::new();
         let mut cursor = 0usize;
