@@ -46,4 +46,7 @@ panic = "abort"
 opt-level = "s"
 
 [patch.crates-io]
-#redox_syscall = { path = "../../../kernel/source/syscall" }
+# Keep bootstrap, libredox and redox-rt on the exact syscall ABI used by the
+# paired kernel. crates.io redox_syscall 0.10.0 does not yet ship its AArch32
+# arch module, even though the paired kernel source has the same crate version.
+redox_syscall = { git = "https://github.com/danimesq/kernel", rev = "4bb7370d3183297f787910eea7e780ad14b493b7" }

@@ -1,0 +1,45 @@
+name: ARMv7 userspace syscall source
+
+on:
+  push:
+    branches:
+      - main
+      - armv7-syscall-source-pin
+    paths:
+      - "bootstrap/**"
+      - ".github/workflows/armv7-userspace-syscall-source.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "bootstrap/**"
+      - ".github/workflows/armv7-userspace-syscall-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap-syscall-source:
+    name: Resolve pinned AArch32 syscall source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve the bootstrap dependency graph from the lockfile
+        run: cargo metadata --locked --format-version 1 --manifest-path bootstrap/Cargo.toml > metadata.json
+
+      - name: Verify the paired kernel syscall source is selected
+        run: |
+          grep -Fq 'git+https://github.com/danimesq/kernel?rev=4bb7370d3183297f787910eea7e780ad14b493b7#4bb7370d3183297f787910eea7e780ad14b493b7' metadata.json
+
+      - name: Install the AArch32 bare-metal Rust target
+        run: rustup target add armv7a-none-eabi --toolchain nightly-2026-05-24
+
+      - name: Compile the pinned syscall crate for AArch32
+        shell: bash
+        run: |
+          syscall_manifest="$(jq -r '.packages[] | select(.name == "redox_syscall") | .manifest_path' metadata.json)"
+          test -n "$syscall_manifest"
+          cargo +nightly-2026-05-24 check --locked --manifest-path "$syscall_manifest" --target armv7a-none-eabi
