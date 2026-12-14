@@ -101,8 +101,11 @@ impl Scheduler {
 
             match job.kind {
                 JobKind::Start => {
-                    let required_dependencies =
-                        unit_store.unit(&job.unit).info.requires.clone();
+                    let required_dependencies = unit_store
+                        .unit(&job.unit)
+                        .info
+                        .requires
+                        .clone();
 
                     let mut waiting_for = None;
                     let mut blocked_by = None;
@@ -272,7 +275,8 @@ mod tests {
 
     fn target(requires: &str, extra: &str) -> String {
         format!(
-            "[unit]\ndefault_dependencies = false\nrequires = {requires}\n{extra}"
+            "[unit]\ndefault_dependencies = false\n\\
+             requires = {requires}\n{extra}"
         )
     }
 
@@ -375,7 +379,8 @@ mod tests {
         write_unit(
             &dir,
             "broken.service",
-            "[unit]\ndefault_dependencies = false\n[service]\ncmd = \"/definitely/missing/redox-init-test-service\"\ntype = \"notify\"\n",
+            "[unit]\ndefault_dependencies = false\n\\
+             [service]\ncmd = \"/definitely/missing/redox-init-test-service\"\ntype = \"notify\"\n",
         );
 
         let mut store = UnitStore::new();
@@ -385,8 +390,14 @@ mod tests {
         scheduler.schedule_start(&mut store, UnitId("root.target".into()), &mut errors);
         scheduler.step(&mut store, &mut init_config());
 
-        assert_eq!(scheduler.states.get(&UnitId("broken.service".into())), Some(&UnitState::Failed));
-        assert_eq!(scheduler.states.get(&UnitId("root.target".into())), Some(&UnitState::Failed));
+        assert_eq!(
+            scheduler.states.get(&UnitId("broken.service".into())),
+            Some(&UnitState::Failed)
+        );
+        assert_eq!(
+            scheduler.states.get(&UnitId("root.target".into())),
+            Some(&UnitState::Failed)
+        );
 
         fs::remove_dir_all(dir).unwrap();
     }
