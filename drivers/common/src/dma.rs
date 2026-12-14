@@ -37,9 +37,10 @@ const DMA_MEMTY: MemoryType = {
 
 /// Orders CPU accesses to a DMA buffer before ownership is handed to a device.
 ///
-/// ARMv7 buffers use Normal non-cacheable memory, so cache clean operations are
-/// not required. The system barrier is still required to order normal-memory
-/// writes before a subsequent MMIO doorbell or command-register write.
+/// ARMv7 buffers use Normal non-cacheable user mappings. The kernel first
+/// cleans and invalidates its cacheable direct-map alias when the allocation is
+/// created; while the grant is alive, drivers must access it only through this
+/// non-cacheable mapping. The system barrier still orders writes before MMIO.
 #[inline]
 fn dma_write_barrier() {
     compiler_fence(Ordering::Release);
@@ -272,7 +273,8 @@ impl<T: ?Sized> Dma<T> {
     ///
     /// Call this after updating DMA data/descriptors and before writing the
     /// controller doorbell or command register. For ARMv7 this pairs the
-    /// Normal non-cacheable mapping with a `DMB SY`; it is not a cache flush.
+    /// Normal non-cacheable mapping with a `DMB SY`; cacheable kernel aliases
+    /// are handled by the kernel when the physically-contiguous grant is made.
     pub fn sync_for_device(&self) {
         dma_write_barrier();
     }
@@ -280,7 +282,8 @@ impl<T: ?Sized> Dma<T> {
     /// Orders CPU reads after the device has completed writing this buffer.
     ///
     /// Call this only after observing the device's completion status and before
-    /// reading the DMA data. It does not poll or wait for device completion.
+    /// reading the DMA data. It does not poll or wait for device completion;
+    /// the buffer must be accessed through its non-cacheable mapping only.
     pub fn sync_for_cpu(&self) {
         dma_read_barrier();
     }
