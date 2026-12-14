@@ -2,7 +2,7 @@
 
 **Review date:** 2026-12-14  
 **Repository:** `danimesq/base`  
-**Reviewed base revision:** `88633c61df31a17e92ff5abdecbda1f2b896eccb` (main, including the DMA and Init-readiness CI merges)  
+**Reviewed base revision:** `796d577c1a17f57627856bfd9d5a4a41f7a04fa9` (main, including the merged AArch32 syscall-source pin)  
 **Paired kernel revision:** `4bb7370d3183297f787910eea7e780ad14b493b7` (main)  
 **Bootloader evidence:** [danimesq/bootloader#1](https://github.com/danimesq/bootloader/pull/1), QEMU run [49122407406](https://github.com/danimesq/bootloader/actions/runs/49122407406)  
 **Purpose:** record what the paired kernel and bootloader now prove, and what remains missing from the AArch32 userspace/runtime path. This is an inspection report, not an implementation.
@@ -48,7 +48,7 @@ The paired kernel source now contains a real AArch32 syscall backend. The review
 - `IntRegisters` in the syscall crate describes `r0-r12`, `sp`, `lr`, `pc`, and `cpsr`. The kernel's `src/arch/armv7/interrupt/syscall.rs` dispatches from the saved `r7` and argument registers, then writes the result back into saved `r0`.
 - The kernel's `syscall/src/number.rs` defines `SYS_FMAP`, `SYS_WRITE`, `SYS_OPENAT_INTO2` and `SYS_CALL`. Process exit is not a dedicated `SYS_EXIT`: relibc calls `ProcCall::Exit` through `SYS_CALL` using the process-scheme capability and metadata.
 
-**Critical dependency mismatch:** `bootstrap/Cargo.lock` pins the published crates.io package `redox_syscall 0.10.0`. The paired kernel's in-tree crate also declares version `0.10.0`, but its source has the additional `target_arch = "arm"` module. The published crates.io source for 0.10.0 does not select an ARM module in `src/lib.rs` ([published crate source](https://docs.rs/crate/redox_syscall/0.10.0/source/src/lib.rs)); matching version numbers do not make these two source trees interchangeable. The AArch32 implementation must be supplied to the bootstrap and its transitive userspace dependencies through a pinned canonical source or a published crate release that contains the ARM backend. Do not treat the commented local `[patch.crates-io]` entry in `bootstrap/Cargo.toml` as an active fix.
+**Resolved dependency-source mismatch:** [base#9](https://github.com/danimesq/base/pull/9) is merged. Its active `[patch.crates-io]` override pins `redox_syscall` to paired kernel revision `4bb7370d3183297f787910eea7e780ad14b493b7`, and `bootstrap/Cargo.lock` records that exact Git source. This makes the AArch32 backend selected by the kernel the reproducible source for the bootstrap dependency graph, including transitive userspace consumers. The merged CI validated `cargo metadata --locked`, verified the selected Git revision, and compiled the pinned crate for `armv7a-none-eabi` ([run 49342483214](https://github.com/danimesq/base/actions/runs/49342483214)). This closes the source-identity gap only. `armv7a-none-eabi` is a bare-metal target, not the eventual Redox userspace target, and the result does not supply ARM `crt0`, `redox-rt`, or a complete bootstrap.
 
 The current bootloader test is useful but deliberately narrow:
 
@@ -64,10 +64,9 @@ The relibc side is still incomplete independently of the syscall crate:
 
 **Next implementation sequence:**
 
-1. Choose and pin one AArch32-capable `redox_syscall` source for `bootstrap`, `libredox` and `redox-rt`; make the lockfile reproduce that exact source.
-2. Extend the standalone ELF smoke to map a stack with `SYS_FMAP`, write through `SYS_WRITE`, and exit through the Proc scheme using `SYS_CALL` / `ProcCall::Exit`.
-3. Define the custom AArch32 Redox target contract: ELF32/ARM machine, EABI, endianness, hard/soft-float choice, linker and initial process state. The hard/soft-float decision is still open and must match the kernel, bootloader and relibc.
-4. Add the relibc `crt0` and `redox-rt` ARM startup/runtime pieces; only then add `bootstrap/src/armv7.rs` and wire the full InitFS bootstrap.
+1. Extend the standalone ELF smoke to map a stack with `SYS_FMAP`, write through `SYS_WRITE`, and exit through the Proc scheme using `SYS_CALL` / `ProcCall::Exit`.
+2. Define the custom AArch32 Redox target contract: ELF32/ARM machine, EABI, endianness, hard/soft-float choice, linker and initial process state. The hard/soft-float decision is still open and must match the kernel, bootloader and relibc.
+3. Add the relibc `crt0` and `redox-rt` ARM startup/runtime pieces; only then wire the full `bootstrap` and InitFS path.
 
 The kernel SVC backend and first `SYS_WRITE` are therefore verified milestones. They do not establish an ARMv7 Rust target, a working relibc process startup, the full bootstrap, or H3 persistent storage.
 
@@ -126,7 +125,7 @@ Do not treat QEMU's device inventory as proof that Redox drivers are implemented
 - `init.initfs.d/40_pcid-spawner-initfs.service` starts the PCI spawner and has a weak dependency on HWD.
 - `init.initfs.d/50_rootfs.service` participates in the root filesystem startup path.
 
-**Implication:** ARMv7 needs a coherent startup path for DT discovery and the chosen storage transport. Merely adding a driver binary to InitFS does not ensure that the device is discovered, matched, started and ready before rootfs is mounted. The current Init model has only weak dependencies and does not track service readiness/failure as a strong dependency state; see [base#4](https://github.com/danimesq/base/issues/4).
+**Implication:** ARMv7 needs a coherent startup path for DT discovery and the chosen storage transport. Merely adding a driver binary to InitFS does not ensure that the device is discovered, matched, started and ready before rootfs is mounted. The Init service model now includes strong dependency/readiness states through [base#6](https://github.com/danimesq/base/pull/6). Its host tests and x86_64 Redox compile check validate the scheduler contract, but do not demonstrate a complete Redox boot or a live Scheme-registration handshake. H3 integration still needs a real provider to register its Scheme before reporting readiness, followed by a rootfs service that consumes that readiness dependency.
 
 ## 🌈 Recommended implementation order
 
@@ -138,12 +137,12 @@ Do not treat QEMU's device inventory as proof that Redox drivers are implemented
 3. **Define ARMv7 memory/DMA support.** The initial non-cacheable, physically-contiguous allocation and ownership barriers are now implemented; defer cacheable DMA until privileged cache maintenance is available.
 4. **Define H3 providers and native storage.** Implement the typed CCU/PIO dependencies and the PIO-only MMC0 daemon in [base#5](https://github.com/danimesq/base/issues/5); keep QEMU virt/VirtIO-MMIO separate.
 5. **Connect Device Tree discovery to driver startup.** Parse the post-fixup runtime FDT, resolve provider phandles/arguments, match compatible strings, and start the appropriate drivers.
-6. **Make service readiness fail-closed.** Implement strong dependency semantics and board-specific rootfs selection from [base#4](https://github.com/danimesq/base/issues/4).
+6. **Integrate and exercise Init readiness at runtime.** Use the merged strong-dependency state machine, then prove Scheme registration and readiness notification during an actual Redox boot before allowing the H3 rootfs service to start.
 7. **Wire the ARMv7 userspace build and InitFS.** Complete the AArch32 ELF/syscall/relibc/bootstrap work in [base#3](https://github.com/danimesq/base/issues/3) before claiming the H3 daemon can boot as a normal Redox userspace service.
 8. **Boot-test incrementally.** First prove bootstrap and scheme startup, then block-device enumeration and I/O, then RedoxFS/rootfs, and finally broader userspace services.
 
 ## 🌈 Scope and confidence
 
-This report records the paired kernel, bootloader and base source inspections dated 2026-12-14. QEMU `virt` proves one AArch32 userspace SVC `SYS_WRITE`; the separate H3 QEMU path proves BootROM/U-Boot/loader/RAM-backed-RedoxFS/kernel entry. The current base Init readiness PR has host tests and an x86_64 Redox target check, but no AArch32 userspace target. This report does not claim `SYS_FMAP` or Proc-scheme exit from ARM userspace, native H3 MMC I/O, mounting rootfs from SD after handoff, full ARMv7 bootstrap, or physical-board validation. The permanent DMA contract is in [danimesq/kernel/docs/ARMV7-DMA-COHERENCY.md](https://github.com/danimesq/kernel/blob/armv7-dma-cache-alias-maintenance/docs/ARMV7-DMA-COHERENCY.md); see also `docs/armv7-h3-storage-bringup.md` and tracked gates [#3](https://github.com/danimesq/base/issues/3), [#4](https://github.com/danimesq/base/issues/4) and [#5](https://github.com/danimesq/base/issues/5).
+This report records the paired kernel, bootloader and base source inspections dated 2026-12-14. The syscall-source mismatch is resolved by merged [base#9](https://github.com/danimesq/base/pull/9): the bootstrap graph is pinned to the paired kernel's AArch32-capable crate, and CI validated dependency resolution plus bare-metal AArch32 crate compilation. QEMU `virt` proves one AArch32 userspace SVC `SYS_WRITE`; the separate H3 QEMU path proves BootROM/U-Boot/loader/RAM-backed-RedoxFS/kernel entry. Merged [base#6](https://github.com/danimesq/base/pull/6) validates Init's strong-readiness scheduler contract with host tests and an x86_64 Redox compile check, not a full boot or live Scheme handshake. There is still no complete AArch32 Redox userspace target. This report does not claim `SYS_FMAP` or Proc-scheme exit from ARM userspace, native H3 MMC I/O, mounting rootfs from SD after handoff, full ARMv7 bootstrap, or physical-board validation. The permanent DMA contract is in [danimesq/kernel/docs/ARMV7-DMA-COHERENCY.md](https://github.com/danimesq/kernel/blob/armv7-dma-cache-alias-maintenance/docs/ARMV7-DMA-COHERENCY.md); see also `docs/armv7-h3-storage-bringup.md` and tracked gates [#3](https://github.com/danimesq/base/issues/3), [#4](https://github.com/danimesq/base/issues/4) and [#5](https://github.com/danimesq/base/issues/5).
 
 Before implementation, re-check the current kernel and bootloader branches and inspect the PCI scheme's configuration-space assumptions and any DT PCI-host-bridge support. Those details can affect whether PCI devices are also available on a particular ARM board; they do not remove the need for MMIO support on a QEMU platform that exposes VirtIO-MMIO devices.
