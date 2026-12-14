@@ -23,11 +23,13 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install stable Rust
+      - name: Install stable Rust with rustfmt
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
 
       - name: Run driver common unit tests
         run: cargo test --locked --manifest-path drivers/common/Cargo.toml
 
       - name: Check DMA module formatting
-        run: rustfmt --edition 2021 --check drivers/common/src/dma.rs
+        run: RUSTUP_TOOLCHAIN=stable rustfmt --edition 2021 --check drivers/common/src/dma.rs
