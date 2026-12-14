@@ -430,6 +430,37 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+
+    #[test]
+    fn weak_dependencies_keep_the_legacy_reverse_declaration_order() {
+        let dir = temp_config_dir();
+        write_unit(
+            &dir,
+            "root.target",
+            &target("[]", "[\"first.target\", \"second.target\"]"),
+        );
+        write_unit(&dir, "first.target", &target("[]", "[]"));
+        write_unit(&dir, "second.target", &target("[]", "[]"));
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(dir.clone());
+        let mut errors = Vec::new();
+        let loaded = store.load_units(UnitId("root.target".into()), &mut errors);
+
+        assert_eq!(
+            loaded,
+            vec![
+                UnitId("second.target".into()),
+                UnitId("first.target".into()),
+                UnitId("root.target".into())
+            ]
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+
     #[test]
     fn missing_strong_dependency_fails_closed() {
         let dir = temp_config_dir();
