@@ -41,8 +41,8 @@ The H3/Orange Pi PC path is separate from the generic QEMU ARM `virt` path:
 - The bootloader CI captures the control FDT compiled by U-Boot `orangepi_pc_defconfig` (`sun8i-h3-orangepi-pc.dts`). This is not the post-fixup runtime FDT; that must be captured when the future H3 kernel handoff actually passes control to Redox.
 - The Orange Pi PC control tree describes UART0 as `snps,dw-apb-uart` at `0x01c28000`, with 32-bit registers, a 4-byte register stride, CCU clock/reset dependencies, and PA4/PA5 pinmux. HWD inventory now makes these bindings observable, but no H3 CCU/PIO daemon or clock resolver is claimed.
 - The tree declares the ARM architected timer `arm,armv7-timer`; the kernel's ARMv7 timer implementation selects the non-secure physical interrupt at index 1. The SoC also has a separate Allwinner PIT at `0x01c20c00`.
-- The U-Boot CI test proves U-Boot SD reads only. It does not prove a native Redox MMC driver or RedoxFS reads via Redox block scheme.
-- The first native MMC implementation should be PIO-based and live in `drivers/storage/sunxi-mmc/`. This avoids depending on the still-undefined ARMv7 DMA/cache-coherency policy in `drivers/common/src/dma.rs`.
+- The latest H3 workflow proves the BootROM/U-Boot/H3-loader/RAM-backed-RedoxFS/kernel-entry chain through `ARMV7: KMAIN ENTERED`. U-Boot still performs MMC I/O; native Redox MMC access and RedoxFS reads through a native block scheme remain unimplemented.
+- The native MMC daemon belongs in `drivers/storage/sunxi-mmc/` and should start PIO-only. The ARMv7 DMA foundation is now conservative and non-cacheable, but H3 IDMA is not part of the first storage milestone.
 
 Do not treat QEMU's device inventory as proof that Redox drivers are implemented or that the Orange Pi One has identical RAM, DTB fixups, regulators, pin routing or PHY wiring.
 ### 3. VirtIO transport
@@ -58,13 +58,13 @@ Do not treat QEMU's device inventory as proof that Redox drivers are implemented
 
 ### 4. DMA and memory attributes
 
-- `drivers/common/src/dma.rs` selects `DMA_MEMTY` for x86/x86_64, AArch64 and RISC-V.
-- The fallback branch for other architectures panics with `invalid arch`; ARMv7 therefore has no defined policy in the inspected code.
-- The AArch64 and RISC-V branches use uncacheable memory, with a FIXME on the RISC-V branch. This is not evidence that the same setting is correct for ARMv7.
-- `drivers/common/src/lib.rs` provides physical mapping and memory-type helpers. Its comments describe limitations in the cross-platform memory-type API; `DeviceMemory` is documented as AArch64-specific.
-- The memory-type enum values are coupled to the `mmap_prep` handling in the PCI scheme, so changing them requires checking the kernel/userspace ABI together.
+- `drivers/common/src/dma.rs` now selects `MemoryType::Uncacheable` on ARMv7 rather than falling through to `panic!("invalid arch")`.
+- This is tied to the paired kernel's concrete LPAE contract: `rmm/src/arch/armv7.rs` maps Uncacheable through AttrIdx 2, and `src/arch/armv7/paging.rs` configures AttrIdx 2 as Normal non-cacheable memory. AttrIdx 1 is Device-nGnRE and is not suitable for DMA RAM.
+- The allocator validates physical page adjacency at runtime in release builds and exposes `Dma::sync_for_device()` / `Dma::sync_for_cpu()` ordering points using `DMB SY` on ARMv7.
+- This intentionally avoids cache clean/invalidate instructions because ordinary userspace drivers cannot assume privileged CP15 cache maintenance. A cacheable DMA mode still needs a privileged maintenance contract, cache-line alignment and direction-aware operations.
+- The H3 MMC path should begin with PIO and must not depend on DMA or IDMA.
 
-**Implication:** define ARMv7 DMA semantics from the target's actual cache/coherency model. Account for physical contiguity, address translation, device mappings, cache maintenance and ordering barriers. Do not copy the AArch64 setting without proving the platform contract.
+**Implication:** a conservative ARMv7 DMA memory/ordering contract is now implemented in this branch. It is not a validated H3 DMA/IDMA path, and the base ARMv7 target/bootstrap remains a separate integration requirement.
 
 ### 5. InitFS and startup
 
@@ -79,14 +79,14 @@ Do not treat QEMU's device inventory as proof that Redox drivers are implemented
 
 1. **Freeze the boot contract.** Document the ARMv7 kernel entry ABI, CPU mode/state, MMU/cache state, memory map, FDT address/format, reserved regions and handoff ownership. Keep this aligned with `danimesq/bootloader` and the kernel work.
 2. **Add ARMv7 bootstrap support.** Implement the architecture-specific startup/linker path and target selection. Do not reuse AArch64 assembly or ABI assumptions.
-3. **Define ARMv7 memory/DMA support.** Resolve physical addressing, mapping attributes, cache maintenance and barriers with the kernel ABI.
-4. **Implement the required VirtIO-MMIO transport.** Keep transport-specific discovery separate from reusable VirtIO queue/device logic where the current abstractions permit it.
+3. **Define ARMv7 memory/DMA support.** The initial non-cacheable, physically-contiguous allocation and ownership barriers are now implemented; defer cacheable DMA until privileged cache maintenance is available.
+4. **Implement native H3 storage.** Add the Allwinner MMC0 PIO host, connect it through `driver-block`, and keep the QEMU virt/VirtIO-MMIO work as a separate platform track.
 5. **Connect Device Tree discovery to driver startup.** Parse the relevant nodes and ranges, match compatible strings, and start the appropriate drivers.
 6. **Wire the ARMv7 build and InitFS.** Add target checks, build rules, image contents and service ordering only after the driver path is defined.
 7. **Boot-test incrementally.** First prove bootstrap and scheme startup, then block-device enumeration and I/O, then RedoxFS/rootfs, and finally broader userspace services.
 
 ## 🌈 Scope and confidence
 
-This report records source-level inspection of the imported tree. It does not claim that ARMv7 boots, that VirtIO-MMIO has been implemented, or that the suggested order has been tested. No source code, build configuration or runtime behavior was changed as part of this audit.
+This report records source inspection plus the implementation update dated 2026-12-14. The paired H3 bootloader workflow now reaches the real kernel entry, and the ARMv7 non-cacheable DMA policy has been added in this branch. It does not claim native H3 MMC I/O, mounting rootfs from SD after handoff, completion of ARMv7 userspace bootstrap, or physical-board validation. See `docs/armv7-h3-storage-bringup.md` for the storage contract and acceptance gates.
 
 Before implementation, re-check the current kernel and bootloader branches and inspect the PCI scheme's configuration-space assumptions and any DT PCI-host-bridge support. Those details can affect whether PCI devices are also available on a particular ARM board; they do not remove the need for MMIO support on a QEMU platform that exposes VirtIO-MMIO devices.
