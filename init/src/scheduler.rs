@@ -337,6 +337,34 @@ mod tests {
     }
 
     #[test]
+    fn mixed_dependency_cycle_waits_for_the_strong_edge() {
+        let dir = temp_config_dir();
+        write_unit(
+            &dir,
+            "root.target",
+            &target("[]", "requires_weak = [\"dep.target\"]\n"),
+        );
+        write_unit(
+            &dir,
+            "dep.target",
+            &target("[\"root.target\"]", ""),
+        );
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(dir.clone());
+        let mut scheduler = Scheduler::new();
+        let mut errors = Vec::new();
+        scheduler.schedule_start(&mut store, UnitId("root.target".into()), &mut errors);
+        scheduler.step(&mut store, &mut init_config());
+
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(scheduler.states.get(&UnitId("root.target".into())), Some(&UnitState::Ready));
+        assert_eq!(scheduler.states.get(&UnitId("dep.target".into())), Some(&UnitState::Ready));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn service_start_failure_blocks_strong_dependent() {
         let dir = temp_config_dir();
         write_unit(
