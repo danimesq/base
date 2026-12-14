@@ -61,10 +61,11 @@ Do not treat QEMU's device inventory as proof that Redox drivers are implemented
 - `drivers/common/src/dma.rs` now selects `MemoryType::Uncacheable` on ARMv7 rather than falling through to `panic!("invalid arch")`.
 - This is tied to the paired kernel's concrete LPAE contract: `rmm/src/arch/armv7.rs` maps Uncacheable through AttrIdx 2, and `src/arch/armv7/paging.rs` configures AttrIdx 2 as Normal non-cacheable memory. AttrIdx 1 is Device-nGnRE and is not suitable for DMA RAM.
 - The allocator validates physical page adjacency at runtime in release builds and exposes `Dma::sync_for_device()` / `Dma::sync_for_cpu()` ordering points using `DMB SY` on ARMv7.
-- This intentionally avoids cache clean/invalidate instructions because ordinary userspace drivers cannot assume privileged CP15 cache maintenance. A cacheable DMA mode still needs a privileged maintenance contract, cache-line alignment and direction-aware operations.
+- Ordinary userspace drivers cannot perform privileged CP15 cache maintenance. The companion kernel change therefore cleans+invalidates the cacheable linear-map alias of each allocated frame with `DCCIMVAC` before exposing the grant through its Normal non-cacheable userspace mapping. The `Dma` methods in this repository provide ownership barriers (`DMB SY`), not cache operations.
+- This kernel-side maintenance is local to the current single-core ARMv7 bring-up. Enabling SMP requires a cache-maintenance rendezvous across all online CPUs. Drivers must access the buffer only through the non-cacheable mapping while they own it. A cacheable DMA mode still needs privileged, direction-aware maintenance and explicit alias handling.
 - The H3 MMC path should begin with PIO and must not depend on DMA or IDMA.
 
-**Implication:** a conservative ARMv7 DMA memory/ordering contract is now implemented in this branch. It is not a validated H3 DMA/IDMA path, and the base ARMv7 target/bootstrap remains a separate integration requirement.
+**Implication:** this branch implements the user-side physically-contiguous non-cacheable DMA contract and explicit ordering points. It relies on the companion kernel alias-maintenance change in [danimesq/kernel#1](https://github.com/danimesq/kernel/pull/1). Neither PR validates H3 DMA/IDMA, and the base ARMv7 target/bootstrap remains a separate integration requirement.
 
 ### 5. InitFS and startup
 
