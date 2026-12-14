@@ -52,10 +52,7 @@ impl Service {
     ///
     /// OneshotAsync deliberately reports `Started`, not `Ready`, because no
     /// completion or readiness handshake is available for its child process.
-    pub fn spawn(
-        &self,
-        base_envs: &BTreeMap<String, OsString>,
-    ) -> io::Result<ServiceOutcome> {
+    pub fn spawn(&self, base_envs: &BTreeMap<String, OsString>) -> io::Result<ServiceOutcome> {
         let mut command = Command::new(&self.cmd);
         command.args(self.args.iter().map(|arg| subst_env(arg)));
         command.env_clear();
@@ -188,13 +185,9 @@ mod tests {
 
     #[test]
     fn spawn_failure_is_returned_to_the_scheduler() {
-        let missing = std::env::temp_dir()
-            .join(format!("missing-init-service-{}", std::process::id()));
-        let service = service(
-            &missing.display().to_string(),
-            &[],
-            ServiceType::Notify,
-        );
+        let missing =
+            std::env::temp_dir().join(format!("missing-init-service-{}", std::process::id()));
+        let service = service(&missing.display().to_string(), &[], ServiceType::Notify);
 
         assert!(service.spawn(&BTreeMap::new()).is_err());
     }
@@ -233,11 +226,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn oneshot_async_reports_started_instead_of_ready() {
-        let service = service(
-            "/bin/sh",
-            &["-c", "exit 0"],
-            ServiceType::OneshotAsync,
-        );
+        let service = service("/bin/sh", &["-c", "exit 0"], ServiceType::OneshotAsync);
 
         assert_eq!(
             service.spawn(&BTreeMap::new()).unwrap(),
