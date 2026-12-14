@@ -303,7 +303,18 @@ impl Unit {
         let config = fs::read_to_string(config_path)?;
 
         let Some(ext) = config_path.extension().map(|ext| ext.to_str().unwrap()) else {
+            let errors_before_parse = errors.len();
             let script = Script::from_str(&config, errors)?;
+            if errors.len() > errors_before_parse {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "invalid legacy script: {}",
+                        errors[errors_before_parse..].join("; ")
+                    ),
+                ));
+            }
+
             return Ok(Unit {
                 id,
                 info: UnitInfo {
@@ -460,6 +471,26 @@ mod tests {
 
         assert!(store.is_load_failed(&UnitId("root.target".into())));
         assert!(errors.iter().any(|error| error.contains("missing.target")));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn malformed_legacy_strong_dependency_fails_closed() {
+        let dir = temp_config_dir();
+        write_unit(&dir, "root.target", &target("[\\"broken\"]", "[]"));
+        write_unit(&dir, "broken", "nowait\\n");
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(dir.clone());
+        let mut errors = Vec::new();
+        store.load_units(UnitId("root.target".into()), &mut errors);
+
+        assert!(store.is_load_failed(&UnitId("root.target".into())));
+        assert!(
+            errors.iter().any(|error| error.contains("no command given")),
+            "expected legacy script parse error, got {errors:?}"
+        );
 
         fs::remove_dir_all(dir).unwrap();
     }
