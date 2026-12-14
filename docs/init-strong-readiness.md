@@ -47,7 +47,11 @@ readiness.
 
 A strong dependency whose architecture or board condition is not met becomes
 `Skipped`. Its dependent then fails closed instead of starting without the
-required provider.
+required provider. The existing `condition_board` implementation still reads
+compile-time `option_env!("BOARD")`; this change does not claim runtime-DTB
+board detection. Before enabling H3-specific units, the image build must set
+`BOARD=orangepi-pc` consistently or board selection must be moved to runtime
+DTB discovery.
 
 Startup failures propagate from service execution to the scheduler:
 
@@ -58,7 +62,10 @@ Startup failures propagate from service execution to the scheduler:
 - failed legacy-script commands.
 
 An asynchronous service is not killed or waited on as part of this contract.
-Its successful spawn is not represented as readiness.
+Its successful spawn is not represented as readiness. For H3 storage, the
+future `sunxi-mmc` daemon must publish its disk scheme only after controller
+initialization, card discovery, and capacity detection succeed; the Init
+`Scheme` handshake then completes namespace registration before dependents run.
 
 ## Unit-file example
 
@@ -88,6 +95,7 @@ The Init tests cover:
 - dependency-first ordering;
 - missing strong dependency failure;
 - all-strong dependency cycle rejection;
+- mixed weak/strong cycle scheduling without weakening the strong edge;
 - missing weak dependency compatibility;
 - rejection of `OneshotAsync` as a strong readiness provider;
 - condition-filtered required unit blocking its dependent;
