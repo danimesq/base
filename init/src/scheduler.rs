@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 
-use crate::service::ServiceOutcome;
 use crate::InitConfig;
+use crate::service::ServiceOutcome;
 use crate::unit::{Unit, UnitId, UnitKind, UnitStore};
 
 pub struct Scheduler {
@@ -362,8 +362,14 @@ mod tests {
         scheduler.step(&mut store, &mut init_config());
 
         assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(scheduler.states.get(&UnitId("root.target".into())), Some(&UnitState::Ready));
-        assert_eq!(scheduler.states.get(&UnitId("dep.target".into())), Some(&UnitState::Ready));
+        assert_eq!(
+            scheduler.states.get(&UnitId("root.target".into())),
+            Some(&UnitState::Ready)
+        );
+        assert_eq!(
+            scheduler.states.get(&UnitId("dep.target".into())),
+            Some(&UnitState::Ready)
+        );
 
         fs::remove_dir_all(dir).unwrap();
     }
