@@ -48,9 +48,7 @@ impl Script {
     }
 
     pub fn supports_strong_readiness(&self) -> bool {
-        self.commands
-            .iter()
-            .all(Command::supports_strong_readiness)
+        self.commands.iter().all(Command::supports_strong_readiness)
     }
 }
 
