@@ -1,8 +1,9 @@
 # 🌈 Redox ARMv7 userspace readiness audit
 
-**Review date:** 2026-12-13  
+**Review date:** 2026-12-14  
 **Repository:** `danimesq/base`  
-**Reviewed revision:** `0eb9ada499c3d076b360feea8f0d88e9b3b674a4` (HWD inventory, including disabled-node status reporting)  
+**Reviewed base revision:** `23f791581dd3b22ddd7ce1449ec5f8a2c7d37fe6` (HWD inventory, including disabled-node status reporting)  
+**Active review branch:** `armv7-h3-dma-storage-bootstrap`  
 **Purpose:** record the userspace-side work still required after the ARMv7 bootloader/kernel handoff work. This is an inspection report, not an implementation.
 
 ## 🌈 Executive summary
@@ -22,6 +23,18 @@ The most important integration boundary is storage. The existing VirtIO block dr
 - The Makefile contains architecture-specific build selection, including AArch64-specific components, but no ARMv7 branch was found.
 
 **Implication:** add an explicit ARMv7 bootstrap/startup and linker path, then thread the target through build scripts and image composition. Keep this separate from the already-existing bootloader/kernel handoff implementation.
+
+### 🌈 1.1 Rust target, relibc and syscall ABI prerequisites
+
+The bootstrap gap is larger than a missing `#[cfg(target_arch = "arm")]` module:
+
+- The Rust platform-support page currently lists Redox targets for `x86_64`, `aarch64`, `i586` and `riscv64gc`; it does not list an AArch32/ARMv7 Redox target: [Rust `*-unknown-redox` support](https://doc.rust-lang.org/rustc/platform-support/redox.html).
+- The current relibc target configuration provides Redox cross-tool names for those supported targets, but no ARMv7 Redox target: [relibc `config.mk`](https://github.com/redox-os/relibc/blob/master/config.mk).
+- The active `base` bootstrap has no `arm` startup module, and the build/check scripts do not select an ARMv7 target.
+
+Before enabling an ARMv7 target in `check.sh` or the Makefile, the port must define and validate the complete AArch32 userspace contract: ELF and linker ABI, hard/soft-float agreement, initial process state, stack mapping, Redox syscall instruction/register convention, syscall error encoding, and relibc startup/runtime support. The userspace syscall crate and kernel exception path must agree; a standalone `SVC` instruction in `bootstrap/src/armv7.rs` is not sufficient if the runtime's syscall wrappers and linker toolchain still have no AArch32 Redox backend.
+
+**Implementation gate:** first establish a minimal AArch32 Redox userspace ELF that can enter through the real H3 handoff, request a stack with `SYS_FMAP`, issue `SYS_WRITE` through the agreed syscall ABI, and exit cleanly. Only then integrate the full `bootstrap` crate and the rest of `base`. Track this as a separate userspace-port milestone from the already-working kernel-entry test.
 
 ### 2. Device Tree and hardware discovery
 
