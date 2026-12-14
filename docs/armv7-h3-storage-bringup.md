@@ -102,7 +102,7 @@ The final H3 service graph must:
 - start it after DTB/HWD and the H3 CCU/PIO providers are ready;
 - register the `disk.mmc` scheme and only then call `daemon.ready()`;
 - make the H3 rootfs service depend strongly on the MMC service/readiness target;
-- point `REDOXFS_BLOCK` at the RedoxFS partition handle exposed by `DiskScheme` (the second MBR partition, not the whole raw device).
+- point `REDOXFS_BLOCK` at `/scheme/disk.mmc/0p1`: `DiskScheme` exposes disk 0 as `0` and partitions as zero-based `0p0`, `0p1`, etc., so `0p1` is the second MBR partition, not the whole raw device.
 
 Do not add an unconditional MMC dependency to the common rootfs service: x86, AArch64 and other targets must retain their own storage paths. The dependency needs board/architecture-specific selection.
 
