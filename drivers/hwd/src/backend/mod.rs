@@ -2,6 +2,7 @@ use std::error::Error;
 
 mod acpi;
 mod devicetree;
+mod h3;
 mod legacy;
 pub mod runtime_fdt;
 
