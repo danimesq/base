@@ -368,14 +368,13 @@ mod tests {
         // switch_root() changes the search path; this fixture uses the same
         // directory, but the scheduler and loaded runtime state remain intact.
         store.config_dirs = vec![dir.clone()];
-        scheduler.schedule_start(
-            &mut store,
-            UnitId("post-rootfs.target".into()),
-            &mut errors,
-        );
+        scheduler.schedule_start(&mut store, UnitId("post-rootfs.target".into()), &mut errors);
         scheduler.step(&mut store, &mut init_config());
 
-        assert!(errors.is_empty(), "startup sequence load errors: {errors:?}");
+        assert!(
+            errors.is_empty(),
+            "startup sequence load errors: {errors:?}"
+        );
         for name in [
             "00_logd.service",
             "00_runtime.target",
