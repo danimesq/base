@@ -53,6 +53,16 @@ impl Service {
     /// OneshotAsync deliberately reports `Started`, not `Ready`, because no
     /// completion or readiness handshake is available for its child process.
     pub fn spawn(&self, base_envs: &BTreeMap<String, OsString>) -> io::Result<ServiceOutcome> {
+        // Scheme registration relies on Redox namespace syscalls and cannot be
+        // emulated by a Linux host test. Reject it before spawning the service.
+        #[cfg(not(target_os = "redox"))]
+        if matches!(&self.type_, ServiceType::Scheme(_)) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Scheme service readiness is only available on Redox",
+            ));
+        }
+
         let mut command = Command::new(&self.cmd);
         command.args(self.args.iter().map(|arg| subst_env(arg)));
         command.env_clear();
@@ -91,6 +101,7 @@ impl Service {
                 })?;
                 Ok(ServiceOutcome::Ready)
             }
+            #[cfg(target_os = "redox")]
             ServiceType::Scheme(scheme) => {
                 let mut new_fd = usize::MAX;
 
@@ -135,6 +146,8 @@ impl Service {
 
                 Ok(ServiceOutcome::Ready)
             }
+            #[cfg(not(target_os = "redox"))]
+            ServiceType::Scheme(_) => unreachable!("host Scheme requests are rejected above"),
             ServiceType::Oneshot => {
                 drop(read_pipe);
                 let exit_status = child.wait()?;
@@ -221,6 +234,19 @@ mod tests {
         let service = service("/bin/sh", &["-c", "exit 23"], ServiceType::Oneshot);
 
         assert!(service.spawn(&BTreeMap::new()).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn scheme_readiness_is_explicitly_unsupported_on_hosts() {
+        let service = service(
+            "/bin/sh",
+            &["-c", "exit 0"],
+            ServiceType::Scheme("test".into()),
+        );
+
+        let error = service.spawn(&BTreeMap::new()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
     }
 
     #[cfg(target_os = "linux")]
