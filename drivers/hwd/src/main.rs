@@ -18,8 +18,13 @@ fn daemon(daemon: daemon::Daemon) -> ! {
             log::info!("using devicetree backend");
             Box::new(ok)
         }
-        Err(err) => {
-            log::debug!("cannot use devicetree backend: {}", err);
+        Err(err)
+            if err
+                .downcast_ref::<std::io::Error>()
+                .map(|io_error| io_error.kind() == std::io::ErrorKind::NotFound)
+                .unwrap_or(false) =>
+        {
+            log::debug!("runtime DTB is unavailable: {}", err);
             match AcpiBackend::new() {
                 Ok(ok) => {
                     log::info!("using ACPI backend");
@@ -32,6 +37,12 @@ fn daemon(daemon: daemon::Daemon) -> ! {
                     Box::new(LegacyBackend)
                 }
             }
+        }
+        Err(err) => {
+            // A present but malformed/unreadable runtime DTB must not silently
+            // fall back to a legacy inventory and hide a broken boot handoff.
+            log::error!("runtime DTB is present but unusable: {}", err);
+            process::exit(1);
         }
     };
 
