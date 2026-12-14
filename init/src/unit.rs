@@ -1,16 +1,17 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use serde::Deserialize;
 
 use crate::script::{Command, Script};
-use crate::service::Service;
+use crate::service::{Service, ServiceType};
 
 pub struct UnitStore {
     pub config_dirs: Vec<PathBuf>,
     units: BTreeMap<UnitId, Unit>,
     runtime_target: Option<UnitId>,
+    load_failures: BTreeSet<UnitId>,
 }
 
 impl UnitStore {
@@ -19,6 +20,7 @@ impl UnitStore {
             config_dirs: vec![],
             units: BTreeMap::new(),
             runtime_target: None,
+            load_failures: BTreeSet::new(),
         }
     }
 
@@ -74,24 +76,132 @@ impl UnitStore {
         Some(unit_id)
     }
 
+    /// Loads a unit and its dependency closure in dependency-first order.
+    ///
+    /// Strong dependency failures are retained so the scheduler can fail closed.
+    /// Weak dependencies are still loaded best-effort and never make their owner
+    /// fail merely because they are missing or part of a weak cycle.
     pub fn load_units(&mut self, root_unit: UnitId, errors: &mut Vec<String>) -> Vec<UnitId> {
-        let mut loaded_units = vec![];
-        let mut pending_units = vec![root_unit];
+        let mut visited = BTreeSet::new();
+        let mut visiting = Vec::new();
+        let mut ordered_units = Vec::new();
 
-        while let Some(unit_id) = pending_units.pop() {
-            if self.units.contains_key(&unit_id) {
-                continue;
-            }
-            let unit = self.load_single_unit(unit_id, errors);
-            if let Some(unit) = unit {
-                loaded_units.push(unit.clone());
-                for dep in &self.unit(&unit).info.requires_weak {
-                    pending_units.push(dep.clone());
+        self.load_unit_recursive(
+            root_unit,
+            false,
+            &mut visited,
+            &mut visiting,
+            &mut ordered_units,
+            errors,
+        );
+
+        ordered_units
+    }
+
+    fn load_unit_recursive(
+        &mut self,
+        unit_id: UnitId,
+        via_strong_dependency: bool,
+        visited: &mut BTreeSet<UnitId>,
+        visiting: &mut Vec<(UnitId, bool)>,
+        ordered_units: &mut Vec<UnitId>,
+        errors: &mut Vec<String>,
+    ) -> bool {
+        // A cycle is fatal only when every edge in the cycle is strong.
+        // Mixed/weak cycles remain best-effort; the scheduler still enforces
+        // readiness for any strong edge when the units are actually started.
+        if let Some(cycle_start) = visiting.iter().position(|(id, _)| id == &unit_id) {
+            let strong_cycle = via_strong_dependency
+                && visiting[cycle_start + 1..]
+                    .iter()
+                    .all(|(_, strong)| *strong);
+
+            if strong_cycle {
+                let mut cycle = Vec::new();
+                for (cycle_id, _) in &visiting[cycle_start..] {
+                    self.load_failures.insert(cycle_id.clone());
+                    cycle.push(cycle_id.0.clone());
                 }
+                self.load_failures.insert(unit_id.clone());
+                cycle.push(unit_id.0.clone());
+                errors.push(format!("strong dependency cycle: {}", cycle.join(" -> ")));
+                return false;
+            }
+
+            return true;
+        }
+
+        if visited.contains(&unit_id) {
+            return !self.load_failures.contains(&unit_id);
+        }
+
+        if !self.units.contains_key(&unit_id)
+            && self.load_single_unit(unit_id.clone(), errors).is_none()
+        {
+            visited.insert(unit_id.clone());
+            self.load_failures.insert(unit_id);
+            return false;
+        }
+
+        visited.insert(unit_id.clone());
+        visiting.push((unit_id.clone(), via_strong_dependency));
+
+        let (requires, requires_weak) = {
+            let unit = self.unit(&unit_id);
+            (
+                unit.info.requires.clone(),
+                unit.info.requires_weak.clone(),
+            )
+        };
+
+        let mut strong_dependencies_ready = true;
+
+        for dependency_id in requires {
+            let dependency_ready = self.load_unit_recursive(
+                dependency_id.clone(),
+                true,
+                visited,
+                visiting,
+                ordered_units,
+                errors,
+            );
+
+            let dependency_supports_readiness = self
+                .units
+                .get(&dependency_id)
+                .is_some_and(Unit::supports_strong_readiness);
+
+            if !dependency_ready || !dependency_supports_readiness {
+                if !dependency_supports_readiness && self.units.contains_key(&dependency_id) {
+                    errors.push(format!(
+                        "{}: required dependency {} does not provide synchronous readiness;                          OneshotAsync cannot be used by requires",
+                        unit_id.0, dependency_id.0
+                    ));
+                }
+                strong_dependencies_ready = false;
             }
         }
 
-        loaded_units
+        for dependency_id in requires_weak {
+            let _ = self.load_unit_recursive(
+                dependency_id,
+                false,
+                visited,
+                visiting,
+                ordered_units,
+                errors,
+            );
+        }
+
+        visiting.pop();
+
+        if !strong_dependencies_ready {
+            self.load_failures.insert(unit_id.clone());
+        }
+
+        // Post-order ensures dependencies are queued before their dependents.
+        ordered_units.push(unit_id.clone());
+        !self.load_failures.contains(&unit_id)
     }
 
     pub fn unit(&self, unit: &UnitId) -> &Unit {
@@ -100,6 +210,14 @@ impl UnitStore {
 
     pub fn unit_mut(&mut self, unit: &UnitId) -> &mut Unit {
         self.units.get_mut(unit).unwrap()
+    }
+
+    pub fn contains_unit(&self, unit: &UnitId) -> bool {
+        self.units.contains_key(unit)
+    }
+
+    pub fn is_load_failed(&self, unit: &UnitId) -> bool {
+        self.load_failures.contains(unit)
     }
 }
 
@@ -121,6 +239,8 @@ pub struct UnitInfo {
     #[serde(default = "true_bool")]
     pub default_dependencies: bool,
     #[serde(default)]
+    pub requires: Vec<UnitId>,
+    #[serde(default)]
     pub requires_weak: Vec<UnitId>,
     pub condition_architecture: Option<Vec<String>>,
     // FIXME replace this with hwd reading from the devicetree
@@ -132,9 +252,22 @@ fn true_bool() -> bool {
 }
 
 pub enum UnitKind {
-    LegacyScript { script: Vec<Command> },
+    LegacyScript { script: Script },
     Service { service: Service },
     Target {},
+}
+
+impl Unit {
+    /// Whether this unit can be used as a strong readiness dependency.
+    pub fn supports_strong_readiness(&self) -> bool {
+        match &self.kind {
+            UnitKind::LegacyScript { script } => script.supports_strong_readiness(),
+            UnitKind::Service { service } => {
+                !matches!(&service.type_, ServiceType::OneshotAsync)
+            }
+            UnitKind::Target {} => true,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -187,11 +320,12 @@ impl Unit {
                 info: UnitInfo {
                     description: None,
                     default_dependencies: true,
-                    requires_weak: script.1,
+                    requires: script.requires.clone(),
+                    requires_weak: script.requires_weak.clone(),
                     condition_architecture: None,
                     condition_board: None,
                 },
-                kind: UnitKind::LegacyScript { script: script.0 },
+                kind: UnitKind::LegacyScript { script },
             });
         };
 
@@ -245,5 +379,124 @@ impl Unit {
         }
 
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT_TEMP_DIR: AtomicUsize = AtomicUsize::new(0);
+
+    fn temp_config_dir() -> PathBuf {
+        let id = NEXT_TEMP_DIR.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "redox-init-unit-tests-{}-{id}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn write_unit(dir: &Path, name: &str, contents: &str) {
+        fs::write(dir.join(name), contents).unwrap();
+    }
+
+    fn target(requires: &str, requires_weak: &str) -> String {
+        format!(
+            "[unit]\ndefault_dependencies = false\nrequires = {requires}\nrequires_weak = {requires_weak}\n"
+        )
+    }
+
+    #[test]
+    fn strong_dependencies_are_loaded_before_their_owner() {
+        let dir = temp_config_dir();
+        write_unit(&dir, "root.target", &target("[\"dep.target\"]", "[]"));
+        write_unit(&dir, "dep.target", &target("[]", "[]"));
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(dir.clone());
+        let mut errors = Vec::new();
+        let loaded = store.load_units(UnitId("root.target".into()), &mut errors);
+
+        assert_eq!(
+            loaded,
+            vec![UnitId("dep.target".into()), UnitId("root.target".into())]
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!store.is_load_failed(&UnitId("root.target".into())));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn missing_strong_dependency_fails_closed() {
+        let dir = temp_config_dir();
+        write_unit(&dir, "root.target", &target("[\"missing.target\"]", "[]"));
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(dir.clone());
+        let mut errors = Vec::new();
+        store.load_units(UnitId("root.target".into()), &mut errors);
+
+        assert!(store.is_load_failed(&UnitId("root.target".into())));
+        assert!(errors.iter().any(|error| error.contains("missing.target")));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn strong_dependency_cycles_fail_closed() {
+        let dir = temp_config_dir();
+        write_unit(&dir, "root.target", &target("[\"dep.target\"]", "[]"));
+        write_unit(&dir, "dep.target", &target("[\"root.target\"]", "[]"));
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(dir.clone());
+        let mut errors = Vec::new();
+        store.load_units(UnitId("root.target".into()), &mut errors);
+
+        assert!(store.is_load_failed(&UnitId("root.target".into())));
+        assert!(store.is_load_failed(&UnitId("dep.target".into())));
+        assert!(errors.iter().any(|error| error.contains("strong dependency cycle")));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn missing_weak_dependency_does_not_fail_its_owner() {
+        let dir = temp_config_dir();
+        write_unit(&dir, "root.target", &target("[]", "[\"optional.target\"]"));
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(dir.clone());
+        let mut errors = Vec::new();
+        store.load_units(UnitId("root.target".into()), &mut errors);
+
+        assert!(!store.is_load_failed(&UnitId("root.target".into())));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn oneshot_async_cannot_be_a_strong_dependency() {
+        let dir = temp_config_dir();
+        write_unit(&dir, "root.target", &target("[\"async.service\"]", "[]"));
+        write_unit(
+            &dir,
+            "async.service",
+            "[unit]\ndefault_dependencies = false\n[service]\ncmd = \"async-worker\"\ntype = \"oneshot_async\"\n",
+        );
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(dir.clone());
+        let mut errors = Vec::new();
+        store.load_units(UnitId("root.target".into()), &mut errors);
+
+        assert!(store.is_load_failed(&UnitId("root.target".into())));
+        assert!(errors.iter().any(|error| error.contains("OneshotAsync")));
+
+        fs::remove_dir_all(dir).unwrap();
     }
 }
