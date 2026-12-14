@@ -147,16 +147,30 @@ impl RuntimeFdt {
         let structure_offset = read_u32(blob, 8)? as usize;
         let strings_offset = read_u32(blob, 12)? as usize;
         let version = read_u32(blob, 20)?;
+        let last_compatible_version = read_u32(blob, 24)?;
         let strings_size = read_u32(blob, 32)? as usize;
         let structure_size = read_u32(blob, 36)? as usize;
 
-        if version < 17 || total_size > blob.len() || total_size < HEADER_SIZE {
+        if version < 17
+            || last_compatible_version > 17
+            || total_size > blob.len()
+            || total_size < HEADER_SIZE
+        {
             return Err(error("unsupported FDT version or invalid total size"));
         }
 
         let bounded_blob = checked_slice(blob, 0, total_size)?;
         if structure_offset < HEADER_SIZE || strings_offset < HEADER_SIZE {
             return Err(error("FDT blocks overlap the header"));
+        }
+        let structure_end = structure_offset
+            .checked_add(structure_size)
+            .ok_or_else(|| error("FDT structure block overflow"))?;
+        let strings_end = strings_offset
+            .checked_add(strings_size)
+            .ok_or_else(|| error("FDT strings block overflow"))?;
+        if structure_offset < strings_end && strings_offset < structure_end {
+            return Err(error("FDT structure and strings blocks overlap"));
         }
         let structure = checked_slice(bounded_blob, structure_offset, structure_size)?;
         let strings = checked_slice(bounded_blob, strings_offset, strings_size)?;
@@ -184,6 +198,9 @@ impl RuntimeFdt {
                         return Err(error("node name exceeds FDT structure block"));
                     }
                     let parent = stack.last().copied();
+                    if parent.is_none() && !nodes.is_empty() {
+                        return Err(error("FDT contains more than one root node"));
+                    }
                     let path = match parent {
                         None => "/".to_owned(),
                         Some(index) if nodes[index].path == "/" => format!("/{}", name),
@@ -238,6 +255,9 @@ impl RuntimeFdt {
                 FDT_END => {
                     if !stack.is_empty() {
                         return Err(error("FDT ended with unclosed nodes"));
+                    }
+                    if cursor != structure.len() {
+                        return Err(error("FDT_END is not the final structure token"));
                     }
                     saw_end = true;
                     break;
