@@ -92,6 +92,11 @@ correct board before that wiring is enabled.
 
 The Init tests cover:
 
+- parsing every regular file in both production directories, `init.initfs.d/` and `init.d/`, including instantiated forms of unit templates;
+- loading the real initfs startup closure in the same order used by `main()`, including the early logger and runtime target;
+- verifying the dependency-first order `00_runtime.target` → `40_drivers.target` → `50_rootfs.service` → `90_initfs.target`;
+- resolving the dependency closure of every non-template unit loaded after `switch_root()`;
+- rejecting malformed legacy script units when they are required dependencies;
 - dependency-first ordering;
 - missing strong dependency failure;
 - all-strong dependency cycle rejection;
@@ -102,7 +107,8 @@ The Init tests cover:
 - service spawn failure propagation;
 - Notify success and EOF failure;
 - synchronous Oneshot non-zero exit failure;
-- asynchronous spawn being distinguished from readiness.
+- asynchronous spawn being distinguished from readiness;
+- propagation of a non-zero synchronous Oneshot exit through the scheduler, blocking a strong dependent.
 
 Host-only process handshake tests are gated to Linux. The Scheme registration
 path is compiled with the Init crate but requires a running Redox namespace for
