@@ -39,6 +39,7 @@ impl Scheduler {
         }
     }
 
+    #[cfg(not(test))]
     pub fn schedule_start_and_report_errors(
         &mut self,
         unit_store: &mut UnitStore,
