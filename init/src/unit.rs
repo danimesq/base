@@ -552,7 +552,11 @@ mod tests {
                 let mut errors = Vec::new();
                 let unit = Unit::from_file(unit_id.clone(), &path, instance, &mut errors)
                     .unwrap_or_else(|err| {
-                        panic!("failed to parse {} ({}): {err}; {errors:?}", path.display(), unit_id.0)
+                        panic!(
+                            "failed to parse {} ({}): {err}; {errors:?}",
+                            path.display(),
+                            unit_id.0
+                        )
                     });
 
                 assert!(
