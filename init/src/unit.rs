@@ -400,7 +400,7 @@ mod tests {
 
     fn target(requires: &str, requires_weak: &str) -> String {
         format!(
-            "[unit]\ndefault_dependencies = false\nrequires = {requires}\n\\
+            "[unit]\ndefault_dependencies = false\nrequires = {requires}\n\
              requires_weak = {requires_weak}\n"
         )
     }
@@ -533,7 +533,7 @@ mod tests {
         write_unit(
             &dir,
             "async.service",
-            "[unit]\ndefault_dependencies = false\n\\
+            "[unit]\ndefault_dependencies = false\n\
              [service]\ncmd = \"async-worker\"\ntype = \"oneshot_async\"\n",
         );
 
