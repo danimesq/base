@@ -39,7 +39,11 @@ This choice is grounded in the paired kernel's actual page-table contract:
 
 Thus DMA RAM uses **Normal non-cacheable**, not Device memory. The allocation is physically contiguous, and barriers order CPU writes before device ownership and CPU reads after observed completion.
 
-This does not add cache clean/invalidate instructions. Redox driver processes execute in userspace; the current design must not assume they can perform privileged CP15 cache maintenance. A future cacheable DMA mode needs an explicit privileged maintenance contract, cache-line alignment from the ARM cache-type register, and direction-specific clean/invalidate operations. Do not enable it by changing `DMA_MEMTY` alone.
+There is one critical aliasing detail: the kernel also maps ordinary RAM through a cacheable linear-map alias, and the page allocator zeroes freshly allocated frames through that alias. The paired kernel follow-up therefore performs privileged `DCCIMVAC` clean+invalidate operations on every allocated frame's linear-map alias before it is exposed through the Normal non-cacheable userspace mapping. The userspace `Dma::sync_for_device()` / `sync_for_cpu()` methods provide ordering (`DMB SY`), not cache maintenance.
+
+That kernel maintenance is local to the current single-core ARMv7 bring-up. Before enabling SMP, cache maintenance must rendezvous across all online CPUs. Drivers must use only the non-cacheable mapping while they own the DMA buffer. A future cacheable DMA mode needs a privileged, direction-aware cache-maintenance contract, cache-line alignment from the ARM cache-type register, and explicit alias handling. Do not enable it by changing `DMA_MEMTY` alone.
+
+The kernel-side alias fix is tracked in [danimesq/kernel#1](https://github.com/danimesq/kernel/pull/1).
 
 The H3 SD/MMC path starts with PIO and does not consume the DMA API. The DMA change is a platform foundation for later controllers, not evidence that H3 IDMA works.
 
