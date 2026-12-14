@@ -4,7 +4,7 @@ use std::{fs, io};
 
 use serde::Deserialize;
 
-use crate::script::{Command, Script};
+use crate::script::Script;
 use crate::service::{Service, ServiceType};
 
 pub struct UnitStore {
@@ -174,7 +174,7 @@ impl UnitStore {
             if !dependency_ready || !dependency_supports_readiness {
                 if !dependency_supports_readiness && self.units.contains_key(&dependency_id) {
                     errors.push(format!(
-                        "{}: required dependency {} does not provide synchronous readiness;                          OneshotAsync cannot be used by requires",
+                        "{}: required dependency {} does not provide synchronous readiness; OneshotAsync cannot be used by requires",
                         unit_id.0, dependency_id.0
                     ));
                 }
