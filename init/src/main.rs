@@ -8,7 +8,9 @@ use std::{env, fs, io};
 #[cfg(not(test))]
 use libredox::flag::{O_RDONLY, O_WRONLY};
 
+#[cfg(not(test))]
 use crate::scheduler::Scheduler;
+#[cfg(not(test))]
 use crate::unit::{UnitId, UnitStore};
 
 mod scheduler;
