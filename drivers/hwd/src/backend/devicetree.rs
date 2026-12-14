@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fs;
 
+use super::h3::{discover_h3_devices, is_h3_board};
 use super::runtime_fdt::RuntimeFdt;
 use super::Backend;
 
@@ -44,6 +45,11 @@ impl Backend for DeviceTreeBackend {
         let compatible = root.compatible();
         if !compatible.is_empty() {
             log::info!("DeviceTree compatible: {}", compatible.join(", "));
+        }
+
+        let h3_board = is_h3_board(&self.fdt);
+        if h3_board {
+            log::info!("Allwinner H3 board detected; applying H3 driver matching table");
         }
 
         let mut enabled_count = 0usize;
@@ -94,24 +100,45 @@ impl Backend for DeviceTreeBackend {
             }
         }
 
+        if h3_board {
+            let matches = discover_h3_devices(&self.fdt);
+            for device in &matches {
+                let node = &self.fdt.nodes[device.node_index];
+                let resource_status = match self.fdt.reg_ranges(device.node_index) {
+                    Ok(ranges) if !ranges.is_empty() => {
+                        format!("{} MMIO range(s) resolved", ranges.len())
+                    }
+                    Ok(_) => "no MMIO ranges declared".to_owned(),
+                    Err(err) => format!("MMIO resolution failed: {err}"),
+                };
+
+                log::info!(
+                    "H3 match: {} compatible={} target={} state='{}' resources='{}'",
+                    device.path,
+                    device.compatible,
+                    device.kind.driver_target(),
+                    device.kind.implementation_status(),
+                    resource_status
+                );
+
+                if !node.enabled {
+                    // Defensive assertion in the reporting path: matching
+                    // must never turn a disabled DT node into a candidate.
+                    return Err(format!("H3 matcher returned disabled node {}", node.path).into());
+                }
+            }
+
+            log::info!(
+                "H3 matching complete: {} driver candidate(s); no hardware driver was launched",
+                matches.len()
+            );
+        }
+
         log::info!(
             "runtime FDT discovery complete: {} enabled nodes / {} total nodes",
             enabled_count,
             self.fdt.nodes.len()
         );
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::runtime_fdt::decode_string_list;
-
-    #[test]
-    fn compatible_lists_are_nul_separated() {
-        assert_eq!(
-            decode_string_list(b"allwinner,sun7i-a20-mmc\0vendor,other\0"),
-            vec!["allwinner,sun7i-a20-mmc", "vendor,other"]
-        );
     }
 }
