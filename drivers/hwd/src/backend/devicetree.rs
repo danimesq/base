@@ -16,12 +16,19 @@ impl Backend for DeviceTreeBackend {
         let blob = fs::read("/scheme/kernel.dtb")?;
         let fdt = RuntimeFdt::parse(&blob)
             .map_err(|err| format!("failed to parse runtime FDT: {err}"))?;
-        log::info!("loaded runtime FDT ({} bytes, {} nodes)", blob.len(), fdt.nodes.len());
+        log::info!(
+            "loaded runtime FDT ({} bytes, {} nodes)",
+            blob.len(),
+            fdt.nodes.len()
+        );
         Ok(Self { fdt })
     }
 
     fn probe(&mut self) -> Result<(), Box<dyn Error>> {
-        let root = self.fdt.nodes.first()
+        let root = self
+            .fdt
+            .nodes
+            .first()
             .ok_or_else(|| "runtime FDT has no root node".to_owned())?;
 
         if let Some(model) = root.property("model") {
@@ -46,7 +53,11 @@ impl Backend for DeviceTreeBackend {
             if compatible.is_empty() {
                 log::debug!("runtime FDT node: {}", node.path);
             } else {
-                log::info!("runtime FDT device: {} [{}]", node.path, compatible.join(", "));
+                log::info!(
+                    "runtime FDT device: {} [{}]",
+                    node.path,
+                    compatible.join(", ")
+                );
             }
 
             if node.property("reg").is_some() {
