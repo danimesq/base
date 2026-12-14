@@ -364,7 +364,7 @@ mod tests {
         // Queue runtime before setting the default weak dependency for later units.
         let runtime_target = UnitId("00_runtime.target".into());
         scheduler.schedule_start(&mut store, runtime_target.clone(), &mut errors);
-        store.runtime_target = Some(runtime_target.clone());
+        store.set_runtime_target(runtime_target.clone());
 
         scheduler.schedule_start(&mut store, UnitId("90_initfs.target".into()), &mut errors);
         scheduler.step(&mut store, &mut init_config());
