@@ -24,7 +24,6 @@ impl UnitStore {
         }
     }
 
-    #[cfg(not(test))]
     pub fn set_runtime_target(&mut self, unit_id: UnitId) {
         assert!(self.runtime_target.is_none());
         assert!(self.units.contains_key(&unit_id));
