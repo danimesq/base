@@ -18,8 +18,13 @@ fn daemon(daemon: daemon::Daemon) -> ! {
             log::info!("using devicetree backend");
             Box::new(ok)
         }
-        Err(err) => {
-            log::debug!("cannot use devicetree backend: {}", err);
+        Err(err)
+            if err
+                .downcast_ref::<std::io::Error>()
+                .map(|io_error| io_error.kind() == std::io::ErrorKind::NotFound)
+                .unwrap_or(false) =>
+        {
+            log::debug!("runtime DTB is unavailable: {}", err);
             match AcpiBackend::new() {
                 Ok(ok) => {
                     log::info!("using ACPI backend");
@@ -33,6 +38,12 @@ fn daemon(daemon: daemon::Daemon) -> ! {
                 }
             }
         }
+        Err(err) => {
+            // A present but malformed/unreadable runtime DTB must not silently
+            // fall back to a legacy inventory and hide a broken boot handoff.
+            log::error!("runtime DTB is present but unusable: {}", err);
+            process::exit(1);
+        }
     };
 
     //TODO: launch pcid based on backend information?
@@ -40,11 +51,12 @@ fn daemon(daemon: daemon::Daemon) -> ! {
     #[allow(deprecated, reason = "we can't yet move this to init")]
     daemon::Daemon::spawn(process::Command::new("pcid"));
 
-    daemon.ready();
-
-    //TODO: HWD is meant to locate PCI/XHCI/etc devices in ACPI and DeviceTree definitions and start their drivers
+    // Publish readiness only after the selected hardware backend has
+    // completed its discovery pass. Init must not observe HWD as ready while
+    // runtime-DTB parsing and resource resolution are still in progress.
     match backend.probe() {
         Ok(()) => {
+            daemon.ready();
             process::exit(0);
         }
         Err(err) => {

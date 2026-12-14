@@ -1,0 +1,51 @@
+name: HWD runtime FDT tests
+
+on:
+  push:
+    branches:
+      - main
+      - armv7-runtime-dtb-discovery
+    paths:
+      - "drivers/hwd/**"
+      - "drivers/common/**"
+      - "drivers/amlserde/**"
+      - "daemon/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/hwd-runtime-fdt.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "drivers/hwd/**"
+      - "drivers/common/**"
+      - "drivers/amlserde/**"
+      - "daemon/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/hwd-runtime-fdt.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hwd-runtime-fdt:
+    name: HWD formatting and runtime FDT host tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install rustfmt for the pinned nightly
+        run: rustup component add rustfmt --toolchain nightly-2026-05-24
+
+      - name: Check HWD formatting
+        run: cargo fmt --check --manifest-path drivers/hwd/Cargo.toml
+
+      # These host tests exercise the parser and generic resource decoder.
+      # They do not claim a live Redox boot or H3 hardware initialization.
+      - name: Run HWD host tests
+        run: cargo test --locked --manifest-path drivers/hwd/Cargo.toml
