@@ -480,6 +480,24 @@ mod tests {
     }
 
     #[test]
+    fn mixed_weak_and_strong_cycle_is_not_a_strong_cycle() {
+        let dir = temp_config_dir();
+        write_unit(&dir, "root.target", &target("[]", "[\"dep.target\"]"));
+        write_unit(&dir, "dep.target", &target("[\"root.target\"]", "[]"));
+
+        let mut store = UnitStore::new();
+        store.config_dirs.push(dir.clone());
+        let mut errors = Vec::new();
+        store.load_units(UnitId("root.target".into()), &mut errors);
+
+        assert!(!store.is_load_failed(&UnitId("root.target".into())));
+        assert!(!store.is_load_failed(&UnitId("dep.target".into())));
+        assert!(errors.is_empty(), "{errors:?}");
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn oneshot_async_cannot_be_a_strong_dependency() {
         let dir = temp_config_dir();
         write_unit(&dir, "root.target", &target("[\"async.service\"]", "[]"));
