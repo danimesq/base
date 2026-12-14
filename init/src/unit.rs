@@ -182,7 +182,7 @@ impl UnitStore {
             }
         }
 
-        for dependency_id in requires_weak {
+        for dependency_id in requires_weak.into_iter().rev() {
             let _ = self.load_unit_recursive(
                 dependency_id,
                 false,
