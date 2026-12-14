@@ -1,0 +1,33 @@
+name: ARMv7 DMA policy tests
+
+on:
+  push:
+    branches:
+      - armv7-h3-dma-storage-bootstrap
+  pull_request:
+    paths:
+      - "drivers/common/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/armv7-dma-policy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  common-dma-tests:
+    name: Driver common unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run driver common unit tests
+        run: cargo test --locked --manifest-path drivers/common/Cargo.toml
+
+      - name: Check DMA module formatting
+        run: rustfmt --edition 2021 --check drivers/common/src/dma.rs
