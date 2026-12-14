@@ -4,6 +4,10 @@ Repository containing fundamental userspace system components and device drivers
 
 The canonical source for Redox userspace drivers is this repository. Driver code lives in the `drivers/` directory below; that directory is part of this repository, not a standalone repository. The former standalone `redox-os/drivers` repository is archived and must not be used as the current development location.
 
+## Security
+
+- [Security Hardening Mindset](docs/SECURITY_HARDENING_MINDSET.md): defensive engineering baseline for threat modeling, hostile inputs, privilege boundaries, DMA, storage, concurrency, adversarial testing, and security-focused reviews.
+
 You can see what each component does in the following list:
 
 - audiod : Daemon used to process the sound drivers audio
