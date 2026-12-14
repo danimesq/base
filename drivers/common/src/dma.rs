@@ -142,7 +142,11 @@ fn alloc_and_map(length: usize, handle: &VirtaddrTranslationHandle) -> Result<(u
                 let _ = libredox::call::munmap(virt as *mut (), length);
                 return Err(libredox::error::Error::new(libredox::errno::EINVAL));
             };
-            let actual_phys = match handle.translate(virt as usize + offset) {
+            let Some(virt_page) = (virt as usize).checked_add(offset) else {
+                let _ = libredox::call::munmap(virt as *mut (), length);
+                return Err(libredox::error::Error::new(libredox::errno::EINVAL));
+            };
+            let actual_phys = match handle.translate(virt_page) {
                 Ok(address) => address,
                 Err(error) => {
                     let _ = libredox::call::munmap(virt as *mut (), length);
