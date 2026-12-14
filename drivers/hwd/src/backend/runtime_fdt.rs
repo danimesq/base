@@ -73,22 +73,36 @@ fn error(message: impl Into<String>) -> Box<dyn Error> {
 }
 
 fn read_u32(data: &[u8], offset: usize) -> Result<u32, Box<dyn Error>> {
-    let bytes = data.get(offset..offset.checked_add(4).ok_or_else(|| error("FDT field offset overflow"))?)
+    let bytes = data
+        .get(
+            offset
+                ..offset
+                    .checked_add(4)
+                    .ok_or_else(|| error("FDT field offset overflow"))?,
+        )
         .ok_or_else(|| error("truncated 32-bit FDT field"))?;
     Ok(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
 fn checked_slice(data: &[u8], start: usize, len: usize) -> Result<&[u8], Box<dyn Error>> {
-    let end = start.checked_add(len).ok_or_else(|| error("FDT range overflow"))?;
-    data.get(start..end).ok_or_else(|| error("FDT block extends beyond input"))
+    let end = start
+        .checked_add(len)
+        .ok_or_else(|| error("FDT range overflow"))?;
+    data.get(start..end)
+        .ok_or_else(|| error("FDT block extends beyond input"))
 }
 
 fn align4(value: usize) -> Result<usize, Box<dyn Error>> {
-    value.checked_add(3).map(|v| v & !3).ok_or_else(|| error("FDT alignment overflow"))
+    value
+        .checked_add(3)
+        .map(|v| v & !3)
+        .ok_or_else(|| error("FDT alignment overflow"))
 }
 
 fn c_string(data: &[u8]) -> Result<&str, Box<dyn Error>> {
-    let end = data.iter().position(|byte| *byte == 0)
+    let end = data
+        .iter()
+        .position(|byte| *byte == 0)
         .ok_or_else(|| error("unterminated FDT string"))?;
     std::str::from_utf8(&data[..end]).map_err(|_| error("FDT string is not UTF-8"))
 }
@@ -109,12 +123,16 @@ fn cells_value(data: &[u8]) -> Result<u32, Box<dyn Error>> {
 
 fn read_cells(data: &[u8], cursor: &mut usize, count: u32) -> Result<u64, Box<dyn Error>> {
     if count > 2 {
-        return Err(error("64-bit resource decoder supports at most two address cells"));
+        return Err(error(
+            "64-bit resource decoder supports at most two address cells",
+        ));
     }
     let mut value = 0u64;
     for _ in 0..count {
         let cell = read_u32(data, *cursor)?;
-        *cursor = (*cursor).checked_add(4).ok_or_else(|| error("cell cursor overflow"))?;
+        *cursor = (*cursor)
+            .checked_add(4)
+            .ok_or_else(|| error("cell cursor overflow"))?;
         value = (value << 32) | u64::from(cell);
     }
     Ok(value)
@@ -154,8 +172,15 @@ impl RuntimeFdt {
             match token {
                 FDT_BEGIN_NODE => {
                     let name = c_string(&structure[cursor..])?.to_owned();
-                    let name_len = name.len().checked_add(1).ok_or_else(|| error("node name overflow"))?;
-                    cursor = align4(cursor.checked_add(name_len).ok_or_else(|| error("node name overflow"))?)?;
+                    let name_len = name
+                        .len()
+                        .checked_add(1)
+                        .ok_or_else(|| error("node name overflow"))?;
+                    cursor = align4(
+                        cursor
+                            .checked_add(name_len)
+                            .ok_or_else(|| error("node name overflow"))?,
+                    )?;
                     if cursor > structure.len() {
                         return Err(error("node name exceeds FDT structure block"));
                     }
@@ -185,15 +210,29 @@ impl RuntimeFdt {
                     }
                 }
                 FDT_PROP => {
-                    let node = *stack.last().ok_or_else(|| error("FDT property outside a node"))?;
+                    let node = *stack
+                        .last()
+                        .ok_or_else(|| error("FDT property outside a node"))?;
                     let length = read_u32(structure, cursor)? as usize;
                     let name_offset = read_u32(structure, cursor + 4)? as usize;
-                    cursor = cursor.checked_add(8).ok_or_else(|| error("property header overflow"))?;
+                    cursor = cursor
+                        .checked_add(8)
+                        .ok_or_else(|| error("property header overflow"))?;
                     let value = checked_slice(structure, cursor, length)?.to_vec();
-                    cursor = align4(cursor.checked_add(length).ok_or_else(|| error("property length overflow"))?)?;
-                    let name_data = strings.get(name_offset..).ok_or_else(|| error("property name offset out of bounds"))?;
+                    cursor = align4(
+                        cursor
+                            .checked_add(length)
+                            .ok_or_else(|| error("property length overflow"))?,
+                    )?;
+                    let name_data = strings
+                        .get(name_offset..)
+                        .ok_or_else(|| error("property name offset out of bounds"))?;
                     let property_name = c_string(name_data)?.to_owned();
-                    if nodes[node].properties.insert(property_name, value).is_some() {
+                    if nodes[node]
+                        .properties
+                        .insert(property_name, value)
+                        .is_some()
+                    {
                         return Err(error("duplicate property in FDT node"));
                     }
                 }
@@ -222,7 +261,10 @@ impl RuntimeFdt {
                     strings.len() == 1 && (strings[0] == "okay" || strings[0] == "ok")
                 }
             };
-            let parent_enabled = nodes[index].parent.map(|p| nodes[p].enabled).unwrap_or(true);
+            let parent_enabled = nodes[index]
+                .parent
+                .map(|p| nodes[p].enabled)
+                .unwrap_or(true);
             nodes[index].enabled = parent_enabled && own_enabled;
         }
 
@@ -250,18 +292,33 @@ impl RuntimeFdt {
         self.phandles.get(&handle).map(|index| &self.nodes[*index])
     }
 
-    fn cell_count(&self, node_index: usize, property: &str, default: u32) -> Result<u32, Box<dyn Error>> {
+    fn cell_count(
+        &self,
+        node_index: usize,
+        property: &str,
+        default: u32,
+    ) -> Result<u32, Box<dyn Error>> {
         match self.nodes[node_index].property(property) {
             Some(value) => cells_value(value),
             None => Ok(default),
         }
     }
 
-    fn translate_address(&self, mut address: u64, size: u64, mut bus: usize) -> Result<u64, Box<dyn Error>> {
+    fn translate_address(
+        &self,
+        mut address: u64,
+        size: u64,
+        mut bus: usize,
+    ) -> Result<u64, Box<dyn Error>> {
         while let Some(parent) = self.nodes[bus].parent {
             let ranges = match self.nodes[bus].property("ranges") {
                 Some(value) => value,
-                None => return Err(error(format!("{} has no ranges property", self.nodes[bus].path))),
+                None => {
+                    return Err(error(format!(
+                        "{} has no ranges property",
+                        self.nodes[bus].path
+                    )))
+                }
             };
             if ranges.is_empty() {
                 bus = parent;
@@ -271,11 +328,15 @@ impl RuntimeFdt {
             let child_cells = self.cell_count(bus, "#address-cells", 2)?;
             let parent_cells = self.cell_count(parent, "#address-cells", 2)?;
             let size_cells = self.cell_count(bus, "#size-cells", 1)?;
-            let tuple_cells = child_cells.checked_add(parent_cells)
+            let tuple_cells = child_cells
+                .checked_add(parent_cells)
                 .and_then(|v| v.checked_add(size_cells))
                 .ok_or_else(|| error("ranges tuple cell count overflow"))?;
             if tuple_cells == 0 || ranges.len() % (tuple_cells as usize * 4) != 0 {
-                return Err(error(format!("{} has malformed ranges", self.nodes[bus].path)));
+                return Err(error(format!(
+                    "{} has malformed ranges",
+                    self.nodes[bus].path
+                )));
             }
 
             let mut cursor = 0usize;
@@ -284,30 +345,51 @@ impl RuntimeFdt {
                 let child_base = read_cells(ranges, &mut cursor, child_cells)?;
                 let parent_base = read_cells(ranges, &mut cursor, parent_cells)?;
                 let window_size = read_cells(ranges, &mut cursor, size_cells)?;
-                let address_end = address.checked_add(size).ok_or_else(|| error("resource address overflow"))?;
-                let window_end = child_base.checked_add(window_size).ok_or_else(|| error("ranges window overflow"))?;
+                let address_end = address
+                    .checked_add(size)
+                    .ok_or_else(|| error("resource address overflow"))?;
+                let window_end = child_base
+                    .checked_add(window_size)
+                    .ok_or_else(|| error("ranges window overflow"))?;
                 if address >= child_base && address_end <= window_end {
-                    translated = Some(parent_base.checked_add(address - child_base)
-                        .ok_or_else(|| error("translated address overflow"))?);
+                    translated = Some(
+                        parent_base
+                            .checked_add(address - child_base)
+                            .ok_or_else(|| error("translated address overflow"))?,
+                    );
                     break;
                 }
             }
-            address = translated.ok_or_else(|| error(format!("{} does not translate resource address", self.nodes[bus].path)))?;
+            address = translated.ok_or_else(|| {
+                error(format!(
+                    "{} does not translate resource address",
+                    self.nodes[bus].path
+                ))
+            })?;
             bus = parent;
         }
         Ok(address)
     }
 
     pub fn reg_ranges(&self, node_index: usize) -> Result<Vec<RegRange>, Box<dyn Error>> {
-        let node = self.nodes.get(node_index).ok_or_else(|| error("node index out of bounds"))?;
-        let bus = node.parent.ok_or_else(|| error("root node has no reg parent"))?;
+        let node = self
+            .nodes
+            .get(node_index)
+            .ok_or_else(|| error("node index out of bounds"))?;
+        let bus = node
+            .parent
+            .ok_or_else(|| error("root node has no reg parent"))?;
         let address_cells = self.cell_count(bus, "#address-cells", 2)?;
         let size_cells = self.cell_count(bus, "#size-cells", 1)?;
-        let tuple_cells = address_cells.checked_add(size_cells).ok_or_else(|| error("reg tuple overflow"))?;
+        let tuple_cells = address_cells
+            .checked_add(size_cells)
+            .ok_or_else(|| error("reg tuple overflow"))?;
         if tuple_cells == 0 {
             return Err(error("empty reg tuple"));
         }
-        let data = node.property("reg").ok_or_else(|| error(format!("{} has no reg property", node.path)))?;
+        let data = node
+            .property("reg")
+            .ok_or_else(|| error(format!("{} has no reg property", node.path)))?;
         if data.len() % (tuple_cells as usize * 4) != 0 {
             return Err(error(format!("{} has malformed reg property", node.path)));
         }
@@ -323,7 +405,10 @@ impl RuntimeFdt {
         Ok(ranges)
     }
 
-    pub fn provider_references(&self, node_index: usize) -> Result<Vec<ProviderReference>, Box<dyn Error>> {
+    pub fn provider_references(
+        &self,
+        node_index: usize,
+    ) -> Result<Vec<ProviderReference>, Box<dyn Error>> {
         const PROVIDERS: &[(&str, &str)] = &[
             ("clocks", "#clock-cells"),
             ("resets", "#reset-cells"),
@@ -334,10 +419,15 @@ impl RuntimeFdt {
             ("interconnects", "#interconnect-cells"),
             ("interrupts-extended", "#interrupt-cells"),
         ];
-        let node = self.nodes.get(node_index).ok_or_else(|| error("node index out of bounds"))?;
+        let node = self
+            .nodes
+            .get(node_index)
+            .ok_or_else(|| error("node index out of bounds"))?;
         let mut references = Vec::new();
         for (property, count_property) in PROVIDERS {
-            let Some(data) = node.property(property) else { continue };
+            let Some(data) = node.property(property) else {
+                continue;
+            };
             if data.len() % 4 != 0 {
                 return Err(error(format!("{} has malformed {}", node.path, property)));
             }
@@ -345,8 +435,12 @@ impl RuntimeFdt {
             while cursor < data.len() {
                 let handle = read_u32(data, cursor)?;
                 cursor += 4;
-                let provider_index = *self.phandles.get(&handle)
-                    .ok_or_else(|| error(format!("{} references unknown phandle 0x{handle:08x}", node.path)))?;
+                let provider_index = *self.phandles.get(&handle).ok_or_else(|| {
+                    error(format!(
+                        "{} references unknown phandle 0x{handle:08x}",
+                        node.path
+                    ))
+                })?;
                 let count = self.cell_count(provider_index, count_property, 0)?;
                 let mut arguments = Vec::new();
                 for _ in 0..count {
@@ -363,8 +457,11 @@ impl RuntimeFdt {
         // Pinctrl state properties are phandle lists. Unlike clocks and
         // resets, their consumer-side entries do not carry provider cells.
         for (name, data) in node.properties.iter() {
-            let is_pinctrl_state = name.strip_prefix("pinctrl-")
-                .map(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()))
+            let is_pinctrl_state = name
+                .strip_prefix("pinctrl-")
+                .map(|suffix| {
+                    !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+                })
                 .unwrap_or(false);
             if !is_pinctrl_state {
                 continue;
@@ -374,8 +471,12 @@ impl RuntimeFdt {
             }
             for cell in data.chunks_exact(4) {
                 let handle = u32::from_be_bytes([cell[0], cell[1], cell[2], cell[3]]);
-                let provider_index = *self.phandles.get(&handle)
-                    .ok_or_else(|| error(format!("{} references unknown pinctrl phandle 0x{handle:08x}", node.path)))?;
+                let provider_index = *self.phandles.get(&handle).ok_or_else(|| {
+                    error(format!(
+                        "{} references unknown pinctrl phandle 0x{handle:08x}",
+                        node.path
+                    ))
+                })?;
                 references.push(ProviderReference {
                     property: "pinctrl",
                     provider_path: self.nodes[provider_index].path.clone(),
@@ -396,10 +497,18 @@ impl RuntimeFdt {
                 }
                 ancestor = self.nodes[index].parent;
             }
-            let handle = interrupt_parent
-                .ok_or_else(|| error(format!("{} has interrupts but no interrupt-parent", node.path)))?;
-            let provider_index = *self.phandles.get(&handle)
-                .ok_or_else(|| error(format!("{} references unknown interrupt-parent phandle 0x{handle:08x}", node.path)))?;
+            let handle = interrupt_parent.ok_or_else(|| {
+                error(format!(
+                    "{} has interrupts but no interrupt-parent",
+                    node.path
+                ))
+            })?;
+            let provider_index = *self.phandles.get(&handle).ok_or_else(|| {
+                error(format!(
+                    "{} references unknown interrupt-parent phandle 0x{handle:08x}",
+                    node.path
+                ))
+            })?;
             let count = self.cell_count(provider_index, "#interrupt-cells", 0)?;
             if count == 0 || data.len() % (count as usize * 4) != 0 {
                 return Err(error(format!("{} has malformed interrupts", node.path)));
@@ -535,7 +644,10 @@ mod tests {
     fn decodes_big_endian_64_bit_cells() {
         let data = [0x00, 0x00, 0x00, 0x01, 0x23, 0x45, 0x67, 0x89];
         let mut cursor = 0;
-        assert_eq!(read_cells(&data, &mut cursor, 2).unwrap(), 0x0000_0001_2345_6789);
+        assert_eq!(
+            read_cells(&data, &mut cursor, 2).unwrap(),
+            0x0000_0001_2345_6789
+        );
         assert_eq!(cursor, 8);
     }
 
