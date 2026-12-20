@@ -1,6 +1,6 @@
 # 🌈 Allwinner H3 persistent SD storage bring-up
 
-**Status:** staged H3 storage bring-up plan; DMA policy and Init strong-readiness implementation are present, while runtime-DTB handoff, native MMC, persistent rootfs and physical-board validation remain gates, 2026-12-14.  
+**Status:** H3 MMC0 PIO host core, read-only `Disk` adapter and `sunxi-mmcd` daemon source are implemented; the daemon feature builds and 18 host tests pass. Native H3 register execution, ARMv7 Redox userspace startup, InitFS/service wiring, SD-backed rootfs and physical-board validation remain separate gates, 2026-12-20.  
 **Scope:** Orange Pi PC / Allwinner H3 first; do not infer Orange Pi One board support from QEMU.
 
 ## 🌈 What the current boot test proves
@@ -87,12 +87,34 @@ high-speed tuning out of scope. The PIO helper only applies a supplied plan;
 it must not be called until the post-fixup runtime FDT pinctrl references and
 board-specific electrical settings have been validated.
 
-**This is not yet the native storage daemon.** It does not parse
-`/scheme/kernel.dtb`, implement `driver_block::Disk`, publish `disk.mmc`,
-signal Init readiness, or mount RedoxFS from the card. It also has not yet
-passed QEMU hardware-register execution. The immediate test gate is host-side
-formatting and unit tests for the core; QEMU H3 PIO reads follow after runtime
-FDT/provider discovery is connected.
+**Native daemon source now exists, but hardware execution is still unverified.**
+The `sunxi-mmcd` binary (feature `redox-driver`) now reads
+`/scheme/kernel.dtb`, validates the H3 MMC0/CCU/PIO phandle and electrical
+contract, maps the three MMIO windows as Device memory, enables the MMC0
+CCU/reset path, configures PF0..PF5, initializes an SD card with bounded PIO
+polling, implements the read-only `driver_block::Disk` adapter and prepares a
+`DiskScheme` named `disk.mmc`. It creates/subscribes the event queue and calls
+`daemon.ready()` only after card discovery and scheme setup succeed.
+
+The pin plan now follows the Orange Pi H3 FDT exactly: PF0..PF5 all receive
+`bias-pull-up`, including the clock pin PF2. The daemon keeps writes disabled
+(`EOPNOTSUPP`) and does not use DMA/IDMA.
+
+**Verified host gate:** base PR #13 workflow run
+[50647915430](https://github.com/danimesq/base/actions/runs/50647915430)
+passed `cargo fmt --check`, the locked feature build
+(`cargo check --locked -p sunxi-mmc --features redox-driver`) and all
+**18 host tests**. This proves source formatting, host compilation and the
+test-double register path. It does not execute H3 MMIO, enumerate a real QEMU
+SD card from Redox, or prove that a running Redox userspace can launch the
+daemon.
+
+**Still missing:** the base tree has no complete AArch32 Redox userspace target,
+relibc startup or bootstrap path. Consequently this daemon is not yet packaged
+into a runnable H3 InitFS, launched by HWD/Init, or wired as a live strong
+readiness dependency of the H3 rootfs service. Native `disk.mmc` sector reads,
+RedoxFS mounting from the SD partition, write/read-back recovery tests and
+physical persistence remain acceptance gates.
 
 ## 🌈 H3 MMC0 hardware contract
 
@@ -114,6 +136,30 @@ References for the register layout and device-tree binding:
 - [Linux H3 Device Tree](https://github.com/torvalds/linux/blob/master/arch/arm/boot/dts/allwinner/sun8i-h3.dtsi)
 
 Do not reuse `bcm2835-sdhcid`: the Allwinner block has a different register layout, command engine, clocking model and FIFO. It may reuse the generic `driver-block::Disk` / `DiskScheme` boundary only.
+
+## 🌈 2026-12-20: daemon source and host validation
+
+The implementation now includes `drivers/storage/sunxi-mmc/src/main.rs` and
+the optional `redox-driver` binary target `sunxi-mmcd`. The daemon owns the
+initialization sequence rather than assuming U-Boot left the controller ready:
+runtime FDT validation, provider phandle checks, MMIO mapping, 24 MHz clock and
+reset setup, PF0..PF5 configuration, SD card discovery, read-only block adapter,
+scheme event subscription and readiness notification.
+
+The final `Cargo.lock` pins the daemon's direct `libredox` dependency to
+version `0.2.0`. The CI workflow retains `--locked` for reproducibility.
+The H3 core workflow above passed 18 tests with zero failures.
+
+Do not conflate three distinct storage paths:
+- **Current H3 boot test:** U-Boot reads the SD card, stages RedoxFS into RAM,
+  and the loader hands the RAM-backed image to the kernel.
+- **New daemon host validation:** the production driver code compiles and its
+  host-testable register/card logic passes deterministic test doubles.
+- **Future native storage milestone:** Redox starts `sunxi-mmcd`, reads the
+  SD card through `/scheme/disk.mmc`, then mounts the RedoxFS partition from
+  that scheme after the RAM staging path is no longer used.
+
+Only the third path proves native Redox MMC storage and persistent rootfs.
 
 ## 🌈 Native driver architecture
 
