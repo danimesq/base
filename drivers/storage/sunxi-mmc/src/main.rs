@@ -13,7 +13,6 @@ use fdt::parsing::unaligned::UnalignedParser;
 use fdt::parsing::Panic;
 use fdt::Fdt;
 use log::{error, info};
-
 use sunxi_mmc::clock::enable_mmc0;
 use sunxi_mmc::disk::SunxiDisk;
 use sunxi_mmc::host::MmcHost;
