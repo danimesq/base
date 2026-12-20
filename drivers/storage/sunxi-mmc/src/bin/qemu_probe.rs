@@ -48,7 +48,8 @@ fn run_probe() -> Result<(), (&'static [u8], u32)> {
     let mmc = unsafe { MmioRegion::new(0x01c0_f000 as *mut u8, 0x1000) }
         .ok_or((&b"SUNXI_MMC_QEMU_FAIL_MMC_MAPPING\n\0"[..], 3u32))?;
 
-    enable_mmc0(&mut ccu, 24_000_000).map_err(|_| (&b"SUNXI_MMC_QEMU_FAIL_MMC0_CLOCK\n\0"[..], 4u32))?;
+    enable_mmc0(&mut ccu, 24_000_000)
+        .map_err(|_| (&b"SUNXI_MMC_QEMU_FAIL_MMC0_CLOCK\n\0"[..], 4u32))?;
     configure_mmc0(&mut pio, Mmc0PinPlan::four_bit_sd())
         .map_err(|_| (&b"SUNXI_MMC_QEMU_FAIL_MMC0_PINMUX\n\0"[..], 5u32))?;
 
