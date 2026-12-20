@@ -103,6 +103,7 @@ impl Response {
 
 pub const CMD_GO_IDLE: u8 = 0;
 pub const CMD_SEND_OP_COND: u8 = 1;
+pub const ACMD_SEND_OP_COND: u8 = 41;
 pub const CMD_ALL_SEND_CID: u8 = 2;
 pub const CMD_SEND_RELATIVE_ADDR: u8 = 3;
 pub const CMD_SEND_IF_COND: u8 = 8;
