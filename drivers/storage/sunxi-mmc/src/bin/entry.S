@@ -15,7 +15,7 @@ _start:
     ldreq r1, =0x00020026
     ldrne r1, =0x00020023
     mov r0, #0x18
-    bkpt #0xab
+    svc #0x123456
 
 1:
     wfi
@@ -28,6 +28,6 @@ _start:
 qemu_probe_write0:
     mov r1, r0
     mov r0, #0x04
-    bkpt #0xab
+    svc #0x123456
     bx lr
 .size qemu_probe_write0, . - qemu_probe_write0
