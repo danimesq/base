@@ -4,11 +4,11 @@
 //! CMD17 transaction per 512-byte sector and returns syscall errors rather than
 //! panicking on controller or card failures.
 
-use crate::host::{HostError, MmcHost, SdCardInfo};
-use crate::io::RegisterIo;
-
 use driver_block::Disk;
 use syscall::{Error, EINVAL, EIO, EOPNOTSUPP, EOVERFLOW};
+
+use crate::host::{HostError, MmcHost, SdCardInfo};
+use crate::io::RegisterIo;
 
 pub struct SunxiDisk<I: RegisterIo> {
     host: MmcHost<I>,
@@ -33,7 +33,7 @@ impl<I: RegisterIo> SunxiDisk<I> {
             HostError::InvalidBufferLength(_) | HostError::InvalidDivider(_) => Error::new(EINVAL),
             HostError::CapacityOutOfRange | HostError::AddressOverflow => Error::new(EOVERFLOW),
             HostError::UnsupportedCard => Error::new(EOPNOTSUPP),
-            HostError::Io(_) 
+            HostError::Io(_)
             | HostError::Timeout(_)
             | HostError::Controller(_)
             | HostError::CardProtocol => Error::new(EIO),
@@ -99,7 +99,13 @@ mod tests {
 
     #[test]
     fn error_mapping_keeps_unsupported_writes_distinct() {
-        assert_eq!(SunxiDisk::<crate::io::MmioRegion>::map_error(HostError::AddressOverflow).errno, EOVERFLOW);
-        assert_eq!(SunxiDisk::<crate::io::MmioRegion>::map_error(HostError::UnsupportedCard).errno, EOPNOTSUPP);
+        assert_eq!(
+            SunxiDisk::<crate::io::MmioRegion>::map_error(HostError::AddressOverflow).errno,
+            EOVERFLOW
+        );
+        assert_eq!(
+            SunxiDisk::<crate::io::MmioRegion>::map_error(HostError::UnsupportedCard).errno,
+            EOPNOTSUPP
+        );
     }
 }
