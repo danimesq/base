@@ -399,7 +399,11 @@ mod tests {
     impl RegisterIo for FakeHost {
         fn read32(&mut self, offset: u32) -> Result<u32, IoError> {
             if offset == FIFO {
-                return Ok(self.fifo.pop_front().unwrap_or(0));
+                let value = self.fifo.pop_front().unwrap_or(0);
+                if self.fifo_mode && self.fifo.is_empty() {
+                    self.regs[(RINTR / 4) as usize] |= IRQ_DATA_OVER;
+                }
+                return Ok(value);
             }
             if offset == STAS && self.fifo_mode && !self.fifo.is_empty() {
                 return Ok(STATUS_FIFO_LEVEL_ONE);
