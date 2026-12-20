@@ -6,7 +6,8 @@
 #![no_std]
 #![no_main]
 
-use core::{arch::global_asm, panic::PanicInfo};
+use core::arch::global_asm;
+use core::panic::PanicInfo;
 
 global_asm!(include_str!("entry.S"));
 
@@ -47,8 +48,7 @@ fn run_probe() -> Result<(), (&'static [u8], u32)> {
     let mmc = unsafe { MmioRegion::new(0x01c0_f000 as *mut u8, 0x1000) }
         .ok_or((b"SUNXI_MMC_QEMU_FAIL_MMC_MAPPING\n\0", 3))?;
 
-    enable_mmc0(&mut ccu, 24_000_000)
-        .map_err(|_| (b"SUNXI_MMC_QEMU_FAIL_MMC0_CLOCK\n\0", 4))?;
+    enable_mmc0(&mut ccu, 24_000_000).map_err(|_| (b"SUNXI_MMC_QEMU_FAIL_MMC0_CLOCK\n\0", 4))?;
     configure_mmc0(&mut pio, Mmc0PinPlan::four_bit_sd())
         .map_err(|_| (b"SUNXI_MMC_QEMU_FAIL_MMC0_PINMUX\n\0", 5))?;
 
