@@ -2439,7 +2439,7 @@ name = "sunxi-mmc"
 version = "0.1.0"
 dependencies = [
  "driver-block",
- "redox_syscall",
+ "redox_syscall 0.9.5",
 ]
 
 [[package]]
