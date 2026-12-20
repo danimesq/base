@@ -2437,6 +2437,10 @@ dependencies = [
 [[package]]
 name = "sunxi-mmc"
 version = "0.1.0"
+dependencies = [
+ "driver-block",
+ "redox_syscall",
+]
 
 [[package]]
 name = "syn"
