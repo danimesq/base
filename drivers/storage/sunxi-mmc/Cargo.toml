@@ -10,3 +10,11 @@ path = "src/lib.rs"
 
 [lints]
 workspace = true
+
+[features]
+default = []
+redox-driver = ["dep:driver-block", "dep:redox_syscall"]
+
+[dependencies]
+driver-block = { path = "../driver-block", optional = true }
+redox_syscall = { workspace = true, optional = true }
