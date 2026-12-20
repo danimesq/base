@@ -2,7 +2,8 @@
 //! device registers, initializes the card in polling/PIO mode, then publishes
 //! a read-only disk scheme. DMA/IDMA and writes remain intentionally disabled.
 
-use std::{collections::BTreeMap, process};
+use std::collections::BTreeMap;
+use std::process;
 
 use common::{MemoryType, PhysBorrowed, Prot};
 use driver_block::{DiskScheme, ExecutorTrait, TrivialExecutor};
