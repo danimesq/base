@@ -92,6 +92,30 @@ The H3/Orange Pi PC path is separate from the generic QEMU ARM `virt` path:
 - The native MMC daemon belongs in `drivers/storage/sunxi-mmc/` and should start PIO-only. The ARMv7 DMA foundation is now conservative and non-cacheable, but H3 IDMA is not part of the first storage milestone.
 
 Do not treat QEMU's device inventory as proof that Redox drivers are implemented or that the Orange Pi One has identical RAM, DTB fixups, regulators, pin routing or PHY wiring.
+## 🌈 2026-12-20: H3 MMC daemon source is implemented, userspace is not
+
+The H3 storage branch now contains a native `sunxi-mmcd` daemon source and a
+read-only `DiskScheme` adapter. It validates the runtime H3 FDT resources,
+sets up the CCU/reset and PF0..PF5 pin configuration, initializes SD through
+bounded PIO transactions, registers `disk.mmc`, subscribes its event queue and
+reports readiness only after setup. The daemon's feature build and the 18
+host-side `sunxi-mmc` tests pass in
+[base workflow 50647915430](https://github.com/danimesq/base/actions/runs/50647915430).
+
+This does not close the AArch32 userspace gap described above. The daemon has
+not been packaged into a runnable ARMv7 InitFS, launched by H3 Init, or
+exercised against emulated MMC registers from Redox userspace. The existing H3
+BootROM/U-Boot workflow still reads the SD card in U-Boot and stages the
+RedoxFS image in RAM before kernel entry. It therefore does not prove native
+`disk.mmc` reads or a persistent rootfs mount.
+
+The next userspace integration gate remains: establish the ARMv7 Redox target,
+relibc startup and bootstrap; package and launch `sunxi-mmcd`; prove live
+scheme registration/readiness; then make the H3-specific rootfs service depend
+strongly on that readiness edge. Keep this board-specific dependency out of
+the generic rootfs service so other architectures retain their own storage
+paths.
+
 ### 3. VirtIO transport
 
 - `drivers/virtio-core` provides reusable VirtIO abstractions, including feature negotiation, split virtqueues and DMA-related support.
