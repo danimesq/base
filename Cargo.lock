@@ -2438,7 +2438,13 @@ dependencies = [
 name = "sunxi-mmc"
 version = "0.1.0"
 dependencies = [
+ "common",
+ "daemon",
  "driver-block",
+ "fdt",
+ "libredox",
+ "log",
+ "redox_event",
  "redox_syscall 0.9.5",
 ]
 
