@@ -13,11 +13,17 @@ name = "sunxi-mmcd"
 path = "src/main.rs"
 required-features = ["redox-driver"]
 
+[[bin]]
+name = "sunxi-mmc-qemu-probe"
+path = "src/bin/qemu_probe.rs"
+required-features = ["qemu-probe"]
+
 [lints]
 workspace = true
 
 [features]
 default = []
+qemu-probe = []
 redox-driver = [
     "dep:common",
     "dep:daemon",
