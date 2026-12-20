@@ -5,7 +5,6 @@ use crate::registers::*;
 
 const DEFAULT_POLL_LIMIT: usize = 100_000;
 const RESPONSE_WORDS: [u32; 4] = [RESP0, RESP1, RESP2, RESP3];
-const STATUS_RX_WATERMARK: u32 = 1 << 0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostError {
@@ -128,7 +127,7 @@ impl<I: RegisterIo> MmcHost<I> {
 
         self.io.write32(CLKCR, u32::from(divider))?;
         self.clear_interrupts(u32::MAX)?;
-        self.io.write32(CMDR, CMDR_LOAD | CMDR_CLOCK_UPDATE)?;
+        self.io.write32(CMDR, CMDR_LOAD | CMDR_CLOCK_UPDATE | CMDR_WAIT_PRE_OVER)?;
         self.wait_interrupt(IRQ_COMMAND_DONE, "MMC clock update")?;
         self.clear_interrupts(IRQ_COMMAND_DONE)?;
 
@@ -181,7 +180,7 @@ impl<I: RegisterIo> MmcHost<I> {
         let mut ready = false;
         for _ in 0..self.poll_limit.min(100) {
             self.command(CMD_APP_CMD, 0, Response::ShortCrc, 0)?;
-            ocr = self.command(CMD_SEND_OP_COND, 0x40ff_8000, Response::ShortNoCrc, 0)?[0];
+            ocr = self.command(ACMD_SEND_OP_COND, 0x40ff_8000, Response::ShortNoCrc, 0)?[0];
             if ocr & (1 << 31) != 0 {
                 ready = true;
                 break;
@@ -271,7 +270,7 @@ impl<I: RegisterIo> MmcHost<I> {
 
         self.io.write32(BLKSZ, SECTOR_SIZE as u32)?;
         self.io.write32(BYTCNT, SECTOR_SIZE as u32)?;
-        let extra = CMDR_DATA_EXPIRE | CMDR_WAIT_PRE_OVER | CMDR_AUTO_STOP;
+        let extra = CMDR_DATA_EXPIRE | CMDR_WAIT_PRE_OVER;
         self.command(CMD_READ_SINGLE_BLOCK, argument, Response::ShortCrc, extra)?;
 
         for word_index in 0..WORDS_PER_SECTOR {
@@ -287,7 +286,7 @@ impl<I: RegisterIo> MmcHost<I> {
     }
 
     fn wait_fifo_word(&mut self) -> Result<(), HostError> {
-        let available_mask = STATUS_FIFO_LEVEL_ONE | STATUS_RX_WATERMARK;
+        let available_mask = STATUS_FIFO_LEVEL_ONE;
         for _ in 0..self.poll_limit {
             if self.io.read32(STAS)? & available_mask != 0 {
                 return Ok(());
