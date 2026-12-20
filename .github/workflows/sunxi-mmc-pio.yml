@@ -84,8 +84,10 @@ jobs:
           truncate -s 8M "$image"
 
           # First MBR partition: type 0xDA, beginning at LBA 2048.
-          printf '\x00\x00\x00\x00\xDA\x00\x00\x00\x00\x08\x00\x00\x00\x20\x00\x00\x55\xAA' |
+          printf '\x00\x00\x00\x00\xDA\x00\x00\x00\x00\x08\x00\x00\x00\x20\x00\x00' |
             dd of="$image" bs=1 seek=446 conv=notrunc status=none
+          printf '\x55\xAA' |
+            dd of="$image" bs=1 seek=510 conv=notrunc status=none
 
           # A small marker at the first sector of the test partition.
           printf 'SUNXI-H3-QEMU-PIO-CMD17-PAYLOAD-v1' |
