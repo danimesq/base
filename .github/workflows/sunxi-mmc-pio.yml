@@ -106,8 +106,8 @@ jobs:
             -serial none \
             -no-reboot \
             -semihosting-config enable=on,target=native \
-            -sd build/sunxi-mmc-qemu/sd.img \
-            -kernel target/armv7a-none-eabi/release/sunxi-mmc-qemu-probe \
+            -drive file=build/sunxi-mmc-qemu/sd.img,if=sd,format=raw \
+            -device loader,file=target/armv7a-none-eabi/release/sunxi-mmc-qemu-probe,cpu-num=0 \
             >"$log" 2>&1
           qemu_status=$?
           set -e
@@ -130,4 +130,5 @@ jobs:
           path: |
             build/sunxi-mmc-qemu/qemu-pio.log
             build/sunxi-mmc-qemu/sd.img
+            target/armv7a-none-eabi/release/sunxi-mmc-qemu-probe
           if-no-files-found: warn
