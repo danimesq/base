@@ -45,9 +45,15 @@ impl MmioRegion {
         }
         let end = (offset as usize)
             .checked_add(core::mem::size_of::<u32>())
-            .ok_or(IoError::OutOfRange { offset, length: self.length })?;
+            .ok_or(IoError::OutOfRange {
+                offset,
+                length: self.length,
+            })?;
         if end > self.length {
-            return Err(IoError::OutOfRange { offset, length: self.length });
+            return Err(IoError::OutOfRange {
+                offset,
+                length: self.length,
+            });
         }
         // The range was checked above and the base originates from a valid map.
         Ok(unsafe { self.base.as_ptr().add(offset as usize).cast::<u32>() })
@@ -85,7 +91,10 @@ mod tests {
         let mut io = unsafe { MmioRegion::new(bytes.as_mut_ptr().cast(), 16).unwrap() };
         assert!(matches!(
             io.write32(16, 1),
-            Err(IoError::OutOfRange { offset: 16, length: 16 })
+            Err(IoError::OutOfRange {
+                offset: 16,
+                length: 16
+            })
         ));
     }
 
