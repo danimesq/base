@@ -1,0 +1,12 @@
+[package]
+name = "sunxi-mmc"
+version = "0.1.0"
+edition = "2021"
+description = "Allwinner H3 MMC0 PIO host core for Redox"
+license = "MIT"
+
+[lib]
+path = "src/lib.rs"
+
+[lints]
+workspace = true
