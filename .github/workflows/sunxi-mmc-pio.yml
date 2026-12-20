@@ -39,17 +39,8 @@ jobs:
         run: cargo fmt --check --manifest-path drivers/storage/sunxi-mmc/Cargo.toml
 
       # Also compile the optional Disk adapter against the real Redox block API.
-      # Resolve the newly enabled daemon dependencies. The generated lockfile
-      # is uploaded below and committed before the final --locked CI gate.
-      - name: Check Redox Disk adapter and resolve the lockfile
-        run: cargo check -p sunxi-mmc --features redox-driver
-
-      - name: Preserve generated Cargo.lock
-        uses: actions/upload-artifact@v4
-        with:
-          name: sunxi-mmc-generated-lock
-          path: Cargo.lock
-          if-no-files-found: error
+      - name: Check Redox Disk adapter
+        run: cargo check --locked -p sunxi-mmc --features redox-driver
 
       # These tests execute the same register algorithms against fake MMIO.
       # They do not claim a live QEMU card transaction or a Redox boot.
