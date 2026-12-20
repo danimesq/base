@@ -97,8 +97,11 @@ polling, implements the read-only `driver_block::Disk` adapter and prepares a
 `daemon.ready()` only after card discovery and scheme setup succeed.
 
 The pin plan now follows the Orange Pi H3 FDT exactly: PF0..PF5 all receive
-`bias-pull-up`, including the clock pin PF2. The daemon keeps writes disabled
-(`EOPNOTSUPP`) and does not use DMA/IDMA.
+`bias-pull-up`, including the clock pin PF2. The PIO register window starts
+at `0x01c20800`, not on a 4 KiB boundary; the mapping helper therefore maps
+the containing page at `0x01c20000` and preserves the `0x800` register offset.
+Dedicated host tests cover this page-envelope calculation and overflow cases.
+The daemon keeps writes disabled (`EOPNOTSUPP`) and does not use DMA/IDMA.
 
 **Verified host gate:** base PR #13 workflow run
 [50647915430](https://github.com/danimesq/base/actions/runs/50647915430)
