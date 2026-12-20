@@ -2442,7 +2442,7 @@ dependencies = [
  "daemon",
  "driver-block",
  "fdt",
- "libredox",
+ "libredox 0.2.0",
  "log",
  "redox_event",
  "redox_syscall 0.9.5",
