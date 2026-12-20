@@ -42,20 +42,20 @@ fn run_probe() -> Result<(), (&'static [u8], u32)> {
 
     // QEMU's Orange Pi PC model uses the H3 physical register map.
     let mut ccu = unsafe { MmioRegion::new(0x01c2_0000 as *mut u8, 0x400) }
-        .ok_or((b"SUNXI_MMC_QEMU_FAIL_CCU_MAPPING\n\0", 1))?;
+        .ok_or((&b"SUNXI_MMC_QEMU_FAIL_CCU_MAPPING\n\0"[..], 1u32))?;
     let mut pio = unsafe { MmioRegion::new(0x01c2_0800 as *mut u8, 0x400) }
-        .ok_or((b"SUNXI_MMC_QEMU_FAIL_PIO_MAPPING\n\0", 2))?;
+        .ok_or((&b"SUNXI_MMC_QEMU_FAIL_PIO_MAPPING\n\0"[..], 2u32))?;
     let mmc = unsafe { MmioRegion::new(0x01c0_f000 as *mut u8, 0x1000) }
-        .ok_or((b"SUNXI_MMC_QEMU_FAIL_MMC_MAPPING\n\0", 3))?;
+        .ok_or((&b"SUNXI_MMC_QEMU_FAIL_MMC_MAPPING\n\0"[..], 3u32))?;
 
-    enable_mmc0(&mut ccu, 24_000_000).map_err(|_| (b"SUNXI_MMC_QEMU_FAIL_MMC0_CLOCK\n\0", 4))?;
+    enable_mmc0(&mut ccu, 24_000_000).map_err(|_| (&b"SUNXI_MMC_QEMU_FAIL_MMC0_CLOCK\n\0"[..], 4u32))?;
     configure_mmc0(&mut pio, Mmc0PinPlan::four_bit_sd())
-        .map_err(|_| (b"SUNXI_MMC_QEMU_FAIL_MMC0_PINMUX\n\0", 5))?;
+        .map_err(|_| (&b"SUNXI_MMC_QEMU_FAIL_MMC0_PINMUX\n\0"[..], 5u32))?;
 
     let mut host = MmcHost::new(mmc);
     let card = host
         .initialise_sd()
-        .map_err(|_| (b"SUNXI_MMC_QEMU_FAIL_SD_INITIALIZATION\n\0", 6))?;
+        .map_err(|_| (&b"SUNXI_MMC_QEMU_FAIL_SD_INITIALIZATION\n\0"[..], 6u32))?;
     if card.sectors <= 2048 {
         return Err((b"SUNXI_MMC_QEMU_FAIL_CARD_CAPACITY\n\0", 7));
     }
@@ -63,7 +63,7 @@ fn run_probe() -> Result<(), (&'static [u8], u32)> {
 
     let mut mbr = [0u8; 512];
     host.read_sector(card, 0, &mut mbr)
-        .map_err(|_| (b"SUNXI_MMC_QEMU_FAIL_CMD17_LBA0\n\0", 8))?;
+        .map_err(|_| (&b"SUNXI_MMC_QEMU_FAIL_CMD17_LBA0\n\0"[..], 8u32))?;
     if mbr[510] != 0x55 || mbr[511] != 0xaa {
         return Err((b"SUNXI_MMC_QEMU_FAIL_MBR_SIGNATURE\n\0", 9));
     }
@@ -74,7 +74,7 @@ fn run_probe() -> Result<(), (&'static [u8], u32)> {
 
     let mut sector = [0u8; 512];
     host.read_sector(card, 2048, &mut sector)
-        .map_err(|_| (b"SUNXI_MMC_QEMU_FAIL_CMD17_PAYLOAD\n\0", 11))?;
+        .map_err(|_| (&b"SUNXI_MMC_QEMU_FAIL_CMD17_PAYLOAD\n\0"[..], 11u32))?;
     if sector.get(..PAYLOAD.len()) != Some(PAYLOAD) || sector[511] != 0xa5 {
         return Err((b"SUNXI_MMC_QEMU_FAIL_PAYLOAD_CHECK\n\0", 12));
     }
