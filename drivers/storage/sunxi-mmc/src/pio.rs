@@ -68,9 +68,12 @@ pub fn configure_mmc0(io: &mut impl RegisterIo, plan: Mmc0PinPlan) -> Result<(),
         let pin = u32::from(pin);
         let drive_shift = pin * 2;
         let pull_shift = pin * 2;
-        drive = (drive & !(0x03 << drive_shift))
-            | (u32::from(plan.drive_strength) << drive_shift);
-        let pull_value = if (plan.pull_up_mask & (1 << pin)) != 0 { 1 } else { 0 };
+        drive = (drive & !(0x03 << drive_shift)) | (u32::from(plan.drive_strength) << drive_shift);
+        let pull_value = if (plan.pull_up_mask & (1 << pin)) != 0 {
+            1
+        } else {
+            0
+        };
         pull = (pull & !(0x03 << pull_shift)) | (pull_value << pull_shift);
     }
     io.write32(PIO_PF_DRV0, drive)?;
@@ -92,8 +95,9 @@ pub fn mmc0_pinmux_is_active(io: &mut impl RegisterIo) -> Result<bool, IoError> 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::BTreeMap;
+
+    use super::*;
 
     #[derive(Default)]
     struct FakePio(BTreeMap<u32, u32>);
@@ -140,11 +144,23 @@ mod tests {
     fn rejects_invalid_electrical_plans() {
         let mut io = FakePio::default();
         assert_eq!(
-            configure_mmc0(&mut io, Mmc0PinPlan { drive_strength: 4, pull_up_mask: 0 }),
+            configure_mmc0(
+                &mut io,
+                Mmc0PinPlan {
+                    drive_strength: 4,
+                    pull_up_mask: 0
+                }
+            ),
             Err(PinError::InvalidDriveStrength(4))
         );
         assert_eq!(
-            configure_mmc0(&mut io, Mmc0PinPlan { drive_strength: 1, pull_up_mask: 0x80 }),
+            configure_mmc0(
+                &mut io,
+                Mmc0PinPlan {
+                    drive_strength: 1,
+                    pull_up_mask: 0x80
+                }
+            ),
             Err(PinError::InvalidPullMask(0x80))
         );
     }
