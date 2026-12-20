@@ -370,12 +370,22 @@ mod tests {
 
     use super::*;
 
-    #[derive(Default)]
     struct FakeHost {
         regs: [u32; 0x204 / 4],
         fifo: VecDeque<u32>,
         fifo_mode: bool,
         reset_stuck: bool,
+    }
+
+    impl Default for FakeHost {
+        fn default() -> Self {
+            Self {
+                regs: [0; 0x204 / 4],
+                fifo: VecDeque::new(),
+                fifo_mode: false,
+                reset_stuck: false,
+            }
+        }
     }
 
     impl RegisterIo for FakeHost {
