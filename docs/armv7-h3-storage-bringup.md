@@ -66,6 +66,34 @@ Keep three different kinds of evidence separate:
 
 Physical-board support remains a separate acceptance gate. On the exact Orange Pi model and revision, validate the runtime FDT, CCU/reset/pinctrl configuration, card detection and capacity, native PIO reads, RedoxFS mount from SD, write/readback on a disposable region, and power-cycle persistence. Record board model/revision, SD card, image hash, bootloader/kernel revisions and serial logs. Do not label QEMU success as physical support.
 
+
+## 🌈 2026-12-20: first native PIO core slice
+
+The branch `h3/sunxi-mmc-pio-bringup-20261220` now adds the `sunxi-mmc`
+workspace crate with a host-testable register core:
+
+- checked 32-bit volatile MMIO access with bounds/alignment validation;
+- typed H3 MMC0 host register offsets and PIO/command flags, including the
+  data FIFO at `0x200`;
+- a typed MMC0 CCU setup primitive for the bus gate (`0x060` bit 8), bus reset
+  release (`0x2c0` bit 8) and module clock (`0x088`);
+- an explicit PF0..PF5 pin plan, with a read-only mux validator so callers can
+  verify the active pin state before applying an override;
+- bounded host reset, clock-update, command completion, SD-card initialization,
+  CSD capacity decoding, address translation and one-sector 512-byte PIO reads.
+
+The H3 CCU helper currently selects the 24 MHz oscillator and leaves PLL-based
+high-speed tuning out of scope. The PIO helper only applies a supplied plan;
+it must not be called until the post-fixup runtime FDT pinctrl references and
+board-specific electrical settings have been validated.
+
+**This is not yet the native storage daemon.** It does not parse
+`/scheme/kernel.dtb`, implement `driver_block::Disk`, publish `disk.mmc`,
+signal Init readiness, or mount RedoxFS from the card. It also has not yet
+passed QEMU hardware-register execution. The immediate test gate is host-side
+formatting and unit tests for the core; QEMU H3 PIO reads follow after runtime
+FDT/provider discovery is connected.
+
 ## 🌈 H3 MMC0 hardware contract
 
 The Orange Pi PC H3 Device Tree describes MMC0 using the Allwinner A20-compatible host block:
@@ -79,7 +107,7 @@ The Orange Pi PC H3 Device Tree describes MMC0 using the Allwinner A20-compatibl
 | Reset | bus MMC0 reset |
 | Pins | PF0..PF5 for the SD bus; board DT owns the actual pinctrl state |
 
-The host register block begins with GCTRL (0x00), CLKCR (0x04), timeout (0x08), bus width (0x0C), block size (0x10), byte count (0x14), command (0x18), argument (0x1C), responses (0x20..0x2C), interrupt mask/status (0x30..0x38), status (0x3C), FIFO threshold (0x40), and data FIFO at 0x100.
+The host register block begins with GCTRL (0x00), CLKCR (0x04), timeout (0x08), bus width (0x0C), block size (0x10), byte count (0x14), command (0x18), argument (0x1C), responses (0x20..0x2C), interrupt mask/status (0x30..0x38), status (0x3C), FIFO threshold (0x40), and data FIFO at 0x200.
 
 References for the register layout and device-tree binding:
 - [Linux sunxi-mmc host driver](https://github.com/torvalds/linux/blob/master/drivers/mmc/host/sunxi-mmc.c)
