@@ -4,7 +4,7 @@
 //! CMD17 transaction per 512-byte sector and returns syscall errors rather than
 //! panicking on controller or card failures.
 
-use crate::host::{Addressing, HostError, MmcHost, SdCardInfo};
+use crate::host::{HostError, MmcHost, SdCardInfo};
 use crate::io::RegisterIo;
 
 use driver_block::Disk;
