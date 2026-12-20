@@ -32,8 +32,7 @@ pub const GCTRL_INTERRUPT_ENABLE: u32 = 1 << 4;
 pub const GCTRL_DMA_ENABLE: u32 = 1 << 5;
 /// Select CPU/AHB access to the FIFO instead of IDMA.
 pub const GCTRL_AHB_ACCESS: u32 = 1 << 31;
-pub const GCTRL_RESET_MASK: u32 =
-    GCTRL_SOFT_RESET | GCTRL_FIFO_RESET | GCTRL_DMA_RESET;
+pub const GCTRL_RESET_MASK: u32 = GCTRL_SOFT_RESET | GCTRL_FIFO_RESET | GCTRL_DMA_RESET;
 
 pub const CLKCR_CARD_CLOCK_ENABLE: u32 = 1 << 16;
 pub const CLKCR_LOW_POWER: u32 = 1 << 17;
@@ -97,9 +96,7 @@ impl Response {
             Self::None => 0,
             Self::ShortCrc => CMDR_RESPONSE | CMDR_CHECK_RESPONSE_CRC,
             Self::ShortNoCrc => CMDR_RESPONSE,
-            Self::LongCrc => {
-                CMDR_RESPONSE | CMDR_LONG_RESPONSE | CMDR_CHECK_RESPONSE_CRC
-            }
+            Self::LongCrc => CMDR_RESPONSE | CMDR_LONG_RESPONSE | CMDR_CHECK_RESPONSE_CRC,
         }
     }
 }
