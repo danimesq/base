@@ -1,0 +1,8 @@
+[unit]
+description = "Allwinner H3 MMC0 PIO storage driver"
+condition_architecture = ["arm"]
+condition_board = ["orangepi-pc", "orangepi-one"]
+
+[service]
+cmd = "sunxi-mmcd"
+type = "notify"
