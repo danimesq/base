@@ -109,7 +109,7 @@ jobs:
             -drive file=build/sunxi-mmc-qemu/sd.img,if=sd,format=raw \
             -device loader,file=target/armv7a-none-eabi/release/sunxi-mmc-qemu-probe,cpu-num=0 \
             -device loader,addr=0x40008000,cpu-num=0 \
-            -d in_asm,cpu_reset,guest_errors,unimp \
+            -d cpu_reset,guest_errors,unimp \
             -D build/sunxi-mmc-qemu/qemu-debug.log \
             >"$log" 2>&1
           qemu_status=$?
