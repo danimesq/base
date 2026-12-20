@@ -88,13 +88,44 @@ impl<I: RegisterIo> Disk for SunxiDisk<I> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::Addressing;
+    use crate::io::IoError;
+
+    struct NoopIo;
+
+    impl RegisterIo for NoopIo {
+        fn read32(&mut self, _offset: u32) -> Result<u32, IoError> {
+            Ok(0)
+        }
+
+        fn write32(&mut self, _offset: u32, _value: u32) -> Result<(), IoError> {
+            Ok(())
+        }
+    }
 
     #[test]
     fn disk_reports_capacity_in_bytes() {
-        // The adapter itself is generic over RegisterIo; construction and
-        // actual transaction tests live in the host module.
-        assert_eq!(Addressing::Block, Addressing::Block);
+        let card = SdCardInfo {
+            relative_address: 0x1234,
+            addressing: crate::host::Addressing::Block,
+            sectors: 4096,
+        };
+        let disk = SunxiDisk::new(MmcHost::new(NoopIo), card);
+
+        assert_eq!(disk.block_size(), 512);
+        assert_eq!(disk.size(), 4096 * 512);
+        assert_eq!(disk.card_info(), card);
+    }
+
+    #[test]
+    fn disk_capacity_saturates_instead_of_wrapping() {
+        let card = SdCardInfo {
+            relative_address: 0x1234,
+            addressing: crate::host::Addressing::Block,
+            sectors: u64::MAX,
+        };
+        let disk = SunxiDisk::new(MmcHost::new(NoopIo), card);
+
+        assert_eq!(disk.size(), u64::MAX);
     }
 
     #[test]
