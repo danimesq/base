@@ -38,6 +38,10 @@ jobs:
       - name: Check sunxi MMC formatting
         run: cargo fmt --check --manifest-path drivers/storage/sunxi-mmc/Cargo.toml
 
+      # Also compile the optional Disk adapter against the real Redox block API.
+      - name: Check Redox Disk adapter
+        run: cargo check --locked -p sunxi-mmc --features redox-driver
+
       # These tests execute the same register algorithms against fake MMIO.
       # They do not claim a live QEMU card transaction or a Redox boot.
       - name: Run sunxi MMC host tests
