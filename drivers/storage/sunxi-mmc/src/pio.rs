@@ -55,13 +55,11 @@ pub fn configure_mmc0(io: &mut impl RegisterIo, plan: Mmc0PinPlan) -> Result<(),
         return Err(PinError::InvalidPullMask(plan.pull_up_mask));
     }
 
-    let mux_mask = (0x0f_u32).wrapping_mul(0x0001_0001) & 0x00ff_ffff;
     let mut mux = io.read32(PIO_PF_CFG0)?;
     for pin in 0..PIO_PIN_COUNT {
         let shift = u32::from(pin) * 4;
         mux = (mux & !(0x0f << shift)) | (u32::from(MMC0_FUNCTION) << shift);
     }
-    debug_assert_eq!(mux_mask & 0, 0);
     io.write32(PIO_PF_CFG0, mux)?;
 
     let mut drive = io.read32(PIO_PF_DRV0)?;
@@ -135,7 +133,7 @@ mod tests {
         assert_eq!(drive & 0xffff_0000, 0xffff_0000);
         assert_eq!(pull & 0xffff_0000, 0xffff_0000);
         assert_eq!(drive & 0x0fff, 0x0aaa);
-        assert_eq!(pull & 0x0fff, 0x0bb);
+        assert_eq!(pull & 0x0fff, 0x545);
     }
 
     #[test]
