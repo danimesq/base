@@ -127,7 +127,8 @@ impl<I: RegisterIo> MmcHost<I> {
 
         self.io.write32(CLKCR, u32::from(divider))?;
         self.clear_interrupts(u32::MAX)?;
-        self.io.write32(CMDR, CMDR_LOAD | CMDR_CLOCK_UPDATE | CMDR_WAIT_PRE_OVER)?;
+        self.io
+            .write32(CMDR, CMDR_LOAD | CMDR_CLOCK_UPDATE | CMDR_WAIT_PRE_OVER)?;
         self.wait_interrupt(IRQ_COMMAND_DONE, "MMC clock update")?;
         self.clear_interrupts(IRQ_COMMAND_DONE)?;
 
