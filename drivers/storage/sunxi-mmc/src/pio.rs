@@ -39,7 +39,7 @@ impl Mmc0PinPlan {
     pub const fn four_bit_sd() -> Self {
         Self {
             drive_strength: 2,
-            pull_up_mask: 0b11_1011,
+            pull_up_mask: 0b11_1111,
         }
     }
 }
@@ -137,7 +137,8 @@ mod tests {
         assert_eq!(drive & 0xffff_0000, 0xffff_0000);
         assert_eq!(pull & 0xffff_0000, 0xffff_0000);
         assert_eq!(drive & 0x0fff, 0x0aaa);
-        assert_eq!(pull & 0x0fff, 0x545);
+        // The Orange Pi H3 FDT declares bias-pull-up for PF0..PF5.
+        assert_eq!(pull & 0x0fff, 0x555);
     }
 
     #[test]
