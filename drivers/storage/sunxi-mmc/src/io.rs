@@ -15,6 +15,43 @@ pub trait RegisterIo {
     fn write32(&mut self, offset: u32, value: u32) -> Result<(), IoError>;
 }
 
+/// Page-aligned physical mapping envelope for a possibly unaligned device
+/// register window. `offset` locates the first register within the mapping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MmioMappingWindow {
+    pub page_base: usize,
+    pub offset: usize,
+    pub mapped_len: usize,
+}
+
+/// Calculate the page envelope required to map an MMIO resource.
+///
+/// The H3 PIO block starts at 0x01c20800, which is 0x800 bytes into a
+/// 4 KiB page. Mapping the raw FDT base directly would pass an unaligned
+/// physical offset to mmap. Keep the logical register length separate from
+/// the page-rounded mapping length.
+pub fn mmio_mapping_window(
+    physical_base: usize,
+    length: usize,
+    page_size: usize,
+) -> Option<MmioMappingWindow> {
+    if length == 0 || page_size == 0 || !page_size.is_power_of_two() {
+        return None;
+    }
+
+    let physical_end = physical_base.checked_add(length)?;
+    let page_base = physical_base & !(page_size - 1);
+    let offset = physical_base.checked_sub(page_base)?;
+    let span = physical_end.checked_sub(page_base)?;
+    let mapped_len = span.checked_add(page_size - 1)? & !(page_size - 1);
+
+    Some(MmioMappingWindow {
+        page_base,
+        offset,
+        mapped_len,
+    })
+}
+
 /// A single mapped MMIO window.
 ///
 /// # Safety
@@ -76,7 +113,33 @@ impl RegisterIo for MmioRegion {
 
 #[cfg(test)]
 mod tests {
-    use super::{IoError, MmioRegion, RegisterIo};
+    use super::{mmio_mapping_window, IoError, MmioRegion, RegisterIo};
+
+    #[test]
+    fn aligns_the_h3_pio_window_without_losing_its_register_offset() {
+        let window = mmio_mapping_window(0x01c2_0800, 0x400, 0x1000).unwrap();
+
+        assert_eq!(window.page_base, 0x01c2_0000);
+        assert_eq!(window.offset, 0x800);
+        assert_eq!(window.mapped_len, 0x1000);
+    }
+
+    #[test]
+    fn rounds_a_register_window_crossing_a_page_boundary() {
+        let window = mmio_mapping_window(0x2000_0ff0, 0x40, 0x1000).unwrap();
+
+        assert_eq!(window.page_base, 0x2000_0000);
+        assert_eq!(window.offset, 0xff0);
+        assert_eq!(window.mapped_len, 0x2000);
+    }
+
+    #[test]
+    fn rejects_invalid_or_overflowing_mapping_windows() {
+        assert_eq!(mmio_mapping_window(0x1000, 0, 0x1000), None);
+        assert_eq!(mmio_mapping_window(0x1000, 4, 0), None);
+        assert_eq!(mmio_mapping_window(0x1000, 4, 0x1800), None);
+        assert_eq!(mmio_mapping_window(usize::MAX - 3, 8, 0x1000), None);
+    }
 
     #[test]
     fn rejects_misaligned_register_offsets() {
