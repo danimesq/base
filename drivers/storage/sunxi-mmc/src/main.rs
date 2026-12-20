@@ -7,20 +7,17 @@ use std::{collections::BTreeMap, process};
 use common::{MemoryType, PhysBorrowed, Prot};
 use driver_block::{DiskScheme, ExecutorTrait, TrivialExecutor};
 use event::{EventFlags, RawEventQueue};
-use fdt::{
-    nodes::Node,
-    parsing::{unaligned::UnalignedParser, Panic},
-    Fdt,
-};
+use fdt::nodes::Node;
+use fdt::parsing::unaligned::UnalignedParser;
+use fdt::parsing::Panic;
+use fdt::Fdt;
 use log::{error, info};
 
-use sunxi_mmc::{
-    clock::enable_mmc0,
-    disk::SunxiDisk,
-    host::MmcHost,
-    io::MmioRegion,
-    pio::{configure_mmc0, Mmc0PinPlan},
-};
+use sunxi_mmc::clock::enable_mmc0;
+use sunxi_mmc::disk::SunxiDisk;
+use sunxi_mmc::host::MmcHost;
+use sunxi_mmc::io::MmioRegion;
+use sunxi_mmc::pio::{configure_mmc0, Mmc0PinPlan};
 
 type RuntimeParser<'a> = (UnalignedParser<'a>, Panic);
 type RuntimeFdt<'a> = Fdt<'a, RuntimeParser<'a>>;
@@ -37,9 +34,8 @@ fn raw_property<'a>(node: &RuntimeNode<'a>, name: &str) -> Option<&'a [u8]> {
 }
 
 fn required_property<'a>(node: &RuntimeNode<'a>, name: &str) -> &'a [u8] {
-    raw_property(node, name).unwrap_or_else(|| {
-        panic!("sunxi-mmcd: required FDT property {name:?} is missing")
-    })
+    raw_property(node, name)
+        .unwrap_or_else(|| panic!("sunxi-mmcd: required FDT property {name:?} is missing"))
 }
 
 fn u32_property(node: &RuntimeNode<'_>, name: &str) -> Option<u32> {
@@ -168,7 +164,9 @@ fn map_node(
     }
 }
 
-fn validate_mmc0_fdt<'a>(fdt: &RuntimeFdt<'a>) -> (RuntimeNode<'a>, RuntimeNode<'a>, RuntimeNode<'a>, u32) {
+fn validate_mmc0_fdt<'a>(
+    fdt: &RuntimeFdt<'a>,
+) -> (RuntimeNode<'a>, RuntimeNode<'a>, RuntimeNode<'a>, u32) {
     let root = fdt
         .find_node("/")
         .expect("sunxi-mmcd: runtime FDT has no root node");
@@ -198,10 +196,9 @@ fn validate_mmc0_fdt<'a>(fdt: &RuntimeFdt<'a>) -> (RuntimeNode<'a>, RuntimeNode<
         "sunxi-mmcd: MMC0 must be wired for a four-bit SD bus"
     );
 
-    let ccu_phandle = u32_property(&ccu, "phandle")
-        .expect("sunxi-mmcd: CCU has no phandle");
-    let pio_phandle = u32_property(&mmc_pins, "phandle")
-        .expect("sunxi-mmcd: MMC0 pinctrl group has no phandle");
+    let ccu_phandle = u32_property(&ccu, "phandle").expect("sunxi-mmcd: CCU has no phandle");
+    let pio_phandle =
+        u32_property(&mmc_pins, "phandle").expect("sunxi-mmcd: MMC0 pinctrl group has no phandle");
 
     let pinctrl = cells_property(&mmc, "pinctrl-0");
     assert_eq!(
@@ -265,8 +262,7 @@ fn validate_mmc0_fdt<'a>(fdt: &RuntimeFdt<'a>) -> (RuntimeNode<'a>, RuntimeNode<
     let oscillator_hz = u32_property(&oscillator, "clock-frequency")
         .expect("sunxi-mmcd: oscillator has no clock-frequency");
     assert_eq!(
-        oscillator_hz,
-        24_000_000,
+        oscillator_hz, 24_000_000,
         "sunxi-mmcd: MMC0 currently supports only the validated 24 MHz oscillator path"
     );
 
@@ -276,8 +272,7 @@ fn validate_mmc0_fdt<'a>(fdt: &RuntimeFdt<'a>) -> (RuntimeNode<'a>, RuntimeNode<
 
 #[cfg(target_os = "redox")]
 fn read_runtime_dtb() -> Vec<u8> {
-    std::fs::read("kernel.dtb:")
-        .expect("sunxi-mmcd: failed to read the runtime kernel.dtb scheme")
+    std::fs::read("kernel.dtb:").expect("sunxi-mmcd: failed to read the runtime kernel.dtb scheme")
 }
 
 #[cfg(not(target_os = "redox"))]
@@ -304,8 +299,7 @@ fn run_daemon(daemon: daemon::Daemon) -> ! {
 
     let dtb_data = read_runtime_dtb();
     assert!(!dtb_data.is_empty(), "sunxi-mmcd: runtime DTB is empty");
-    let fdt = Fdt::new_unaligned(&dtb_data)
-        .expect("sunxi-mmcd: runtime DTB is malformed");
+    let fdt = Fdt::new_unaligned(&dtb_data).expect("sunxi-mmcd: runtime DTB is malformed");
 
     let (mmc_node, ccu_node, pio_node, oscillator_hz) = validate_mmc0_fdt(&fdt);
     let (_, mmc_len) = first_reg(&mmc_node, "MMC0");
@@ -324,9 +318,18 @@ fn run_daemon(daemon: daemon::Daemon) -> ! {
     let mut pio = map_node(&fdt, &pio_node, "H3 PIO", 0x400);
     let mmc = map_node(&fdt, &mmc_node, "H3 MMC0", 0x1000);
 
-    assert!(ccu_len >= 0x400, "sunxi-mmcd: H3 CCU FDT range is undersized");
-    assert!(pio_len >= 0x400, "sunxi-mmcd: H3 PIO FDT range is undersized");
-    assert!(mmc_len >= 0x1000, "sunxi-mmcd: H3 MMC0 FDT range is undersized");
+    assert!(
+        ccu_len >= 0x400,
+        "sunxi-mmcd: H3 CCU FDT range is undersized"
+    );
+    assert!(
+        pio_len >= 0x400,
+        "sunxi-mmcd: H3 PIO FDT range is undersized"
+    );
+    assert!(
+        mmc_len >= 0x1000,
+        "sunxi-mmcd: H3 MMC0 FDT range is undersized"
+    );
 
     let clock = enable_mmc0(&mut ccu.io, oscillator_hz)
         .expect("sunxi-mmcd: failed to enable MMC0 clocks/reset");
@@ -348,14 +351,12 @@ fn run_daemon(daemon: daemon::Daemon) -> ! {
     disks.insert(0, SunxiDisk::new(host, card));
     let mut scheme = DiskScheme::new(None, "disk.mmc".to_string(), disks, &TrivialExecutor);
 
-    let event_queue =
-        RawEventQueue::new().expect("sunxi-mmcd: failed to create event queue");
+    let event_queue = RawEventQueue::new().expect("sunxi-mmcd: failed to create event queue");
     event_queue
         .subscribe(scheme.event_handle().raw(), 0, EventFlags::READ)
         .expect("sunxi-mmcd: failed to subscribe to disk.mmc requests");
 
-    libredox::call::setrens(0, 0)
-        .expect("sunxi-mmcd: failed to enter the restricted namespace");
+    libredox::call::setrens(0, 0).expect("sunxi-mmcd: failed to enter the restricted namespace");
 
     // Notify Init only after FDT validation, hardware setup, card enumeration,
     // scheme publication and event subscription have all succeeded.
