@@ -9,6 +9,9 @@
 
 #![cfg_attr(not(test), no_std)]
 
+#[cfg(feature = "redox-driver")]
+pub mod disk;
+
 pub mod clock;
 pub mod host;
 pub mod io;
