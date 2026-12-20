@@ -97,11 +97,7 @@ impl<I: RegisterIo> MmcHost<I> {
         Err(HostError::Timeout(operation))
     }
 
-    fn wait_interrupt(
-        &mut self,
-        wanted: u32,
-        operation: &'static str,
-    ) -> Result<u32, HostError> {
+    fn wait_interrupt(&mut self, wanted: u32, operation: &'static str) -> Result<u32, HostError> {
         for _ in 0..self.poll_limit {
             let status = self.io.read32(RINTR)?;
             let errors = status & IRQ_ERROR_MASK;
@@ -132,8 +128,7 @@ impl<I: RegisterIo> MmcHost<I> {
 
         self.io.write32(CLKCR, u32::from(divider))?;
         self.clear_interrupts(u32::MAX)?;
-        self.io
-            .write32(CMDR, CMDR_LOAD | CMDR_CLOCK_UPDATE)?;
+        self.io.write32(CMDR, CMDR_LOAD | CMDR_CLOCK_UPDATE)?;
         self.wait_interrupt(IRQ_COMMAND_DONE, "MMC clock update")?;
         self.clear_interrupts(IRQ_COMMAND_DONE)?;
 
@@ -177,12 +172,7 @@ impl<I: RegisterIo> MmcHost<I> {
         self.set_card_clock(59, true)?; // 24 MHz / 60 = 400 kHz identification clock.
 
         self.command(CMD_GO_IDLE, 0, Response::None, CMDR_SEND_INIT_SEQUENCE)?;
-        let if_cond = self.command(
-            CMD_SEND_IF_COND,
-            0x0000_01aa,
-            Response::ShortCrc,
-            0,
-        )?;
+        let if_cond = self.command(CMD_SEND_IF_COND, 0x0000_01aa, Response::ShortCrc, 0)?;
         if if_cond[0] & 0xfff != 0x1aa {
             return Err(HostError::UnsupportedCard);
         }
@@ -191,12 +181,7 @@ impl<I: RegisterIo> MmcHost<I> {
         let mut ready = false;
         for _ in 0..self.poll_limit.min(100) {
             self.command(CMD_APP_CMD, 0, Response::ShortCrc, 0)?;
-            ocr = self.command(
-                CMD_SEND_OP_COND,
-                0x40ff_8000,
-                Response::ShortNoCrc,
-                0,
-            )?[0];
+            ocr = self.command(CMD_SEND_OP_COND, 0x40ff_8000, Response::ShortNoCrc, 0)?[0];
             if ocr & (1 << 31) != 0 {
                 ready = true;
                 break;
@@ -214,12 +199,8 @@ impl<I: RegisterIo> MmcHost<I> {
         };
 
         self.command(CMD_ALL_SEND_CID, 0, Response::LongCrc, 0)?;
-        let relative_address = (self.command(
-            CMD_SEND_RELATIVE_ADDR,
-            0,
-            Response::ShortCrc,
-            0,
-        )?[0] >> 16) as u16;
+        let relative_address =
+            (self.command(CMD_SEND_RELATIVE_ADDR, 0, Response::ShortCrc, 0)?[0] >> 16) as u16;
         if relative_address == 0 {
             return Err(HostError::CardProtocol);
         }
