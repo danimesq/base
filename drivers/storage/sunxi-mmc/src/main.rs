@@ -156,12 +156,7 @@ fn map_node(
     // SAFETY: PhysBorrowed maps the page-aligned physical envelope with Device
     // memory attributes and remains owned by MappedMmio for the wrapper life.
     // The checked offset selects the exact register base described by the FDT.
-    let register_base = unsafe {
-        mapping
-            .as_ptr()
-            .cast::<u8>()
-            .add(window.offset)
-    };
+    let register_base = unsafe { mapping.as_ptr().cast::<u8>().add(window.offset) };
     let io = unsafe {
         MmioRegion::new(register_base, length)
             .unwrap_or_else(|| panic!("sunxi-mmcd: {what} mapping returned a null pointer"))
