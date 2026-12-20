@@ -220,3 +220,22 @@ Do not add an unconditional MMC dependency to the common rootfs service: x86, AA
 8. **Physical board:** validate power-cycle persistence, card removal/reinsert behavior, and board-specific pin/regulator/clock wiring on the exact Orange Pi model.
 
 QEMU success must remain labelled as emulation evidence. It does not prove physical Orange Pi One support or substitute for a power-cycle persistence test.
+
+## 🌈 2026-12-20: QEMU orangepi-pc native MMC0 PIO read proof
+
+The base PR #13 workflow [50664134030](https://github.com/danimesq/base/actions/runs/50664134030) passed both the deterministic host gate and the bare-metal H3 QEMU PIO probe on revision `fb7263ea5a034a13d084f45d9e33ae8ea821869d`.
+
+The probe reuses the production `sunxi_mmc::host::MmcHost` implementation and its real `read_sector` path. It runs on QEMU's `orangepi-pc` H3 model, maps the H3 CCU/PIO/MMC0 registers, configures MMC0 clock and PF pins, then initializes the emulated SD card.
+
+The successful QEMU log contains all required markers:
+
+- `SUNXI_MMC_QEMU_CARD_INITIALIZED`: SD card initialization completed.
+- `SUNXI_MMC_QEMU_CMD17_MBR_PASS`: CMD17 read of LBA 0 returned the expected MBR signature and partition entry.
+- `SUNXI_MMC_QEMU_CMD17_PAYLOAD_PASS`: CMD17 read of LBA 2048 returned the known payload and the end-of-sector sentinel.
+- `SUNXI_MMC_QEMU_PIO_PASS`: the complete probe exited successfully.
+
+The CI fixture places the MBR partition entry at offset 446 and the signature `55 AA` at offsets 510–511. It also stores a known payload at LBA 2048 in an 8 MiB raw SD image. The workflow artifact [sunxi-mmc-h3-qemu-pio-evidence](https://github.com/danimesq/base/actions/runs/50664134030/artifacts/17381850617) preserves the QEMU log, debug log, ELF and SD image.
+
+Two diagnostic defects were found and corrected while bringing up this test: the A32 assembly stub now uses the A32 semihosting trap `SVC #0x123456` rather than Thumb/M-profile `BKPT #0xAB`, and the MBR fixture writes its signature at the standard end-of-sector offset rather than immediately after the partition entry.
+
+**Evidence boundary:** this proves the production MMC host core can initialize the emulated H3 SD controller and perform two correct PIO sector reads in QEMU. It does not prove that `sunxi-mmcd` has been launched by a complete AArch32 Redox userspace, that RedoxFS is mounted from `disk.mmc`, or that a physical Orange Pi PC/One has working SD wiring or power-cycle persistence. Those remain separate gates.
