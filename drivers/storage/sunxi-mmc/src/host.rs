@@ -244,7 +244,12 @@ impl<I: RegisterIo> MmcHost<I> {
         }
 
         // Request the standard 4-bit bus, then set the controller width.
-        self.command(CMD_APP_CMD, u32::from(relative_address) << 16, Response::ShortCrc, 0)?;
+        self.command(
+            CMD_APP_CMD,
+            u32::from(relative_address) << 16,
+            Response::ShortCrc,
+            0,
+        )?;
         self.command(ACMD_SET_BUS_WIDTH, 2, Response::ShortCrc, 0)?;
         self.io.write32(WIDTH, 1)?;
 
@@ -286,12 +291,7 @@ impl<I: RegisterIo> MmcHost<I> {
         self.io.write32(BLKSZ, SECTOR_SIZE as u32)?;
         self.io.write32(BYTCNT, SECTOR_SIZE as u32)?;
         let extra = CMDR_DATA_EXPIRE | CMDR_WAIT_PRE_OVER | CMDR_AUTO_STOP;
-        self.command(
-            CMD_READ_SINGLE_BLOCK,
-            argument,
-            Response::ShortCrc,
-            extra,
-        )?;
+        self.command(CMD_READ_SINGLE_BLOCK, argument, Response::ShortCrc, extra)?;
 
         for word_index in 0..WORDS_PER_SECTOR {
             self.wait_fifo_word()?;
@@ -385,8 +385,9 @@ pub fn lba_argument(addressing: Addressing, lba: u64) -> Result<u32, HostError> 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::VecDeque;
+
+    use super::*;
 
     #[derive(Default)]
     struct FakeHost {
