@@ -16,7 +16,7 @@ use log::{error, info};
 use sunxi_mmc::clock::enable_mmc0;
 use sunxi_mmc::disk::SunxiDisk;
 use sunxi_mmc::host::MmcHost;
-use sunxi_mmc::io::MmioRegion;
+use sunxi_mmc::io::{mmio_mapping_window, MmioRegion};
 use sunxi_mmc::pio::{configure_mmc0, Mmc0PinPlan};
 
 type RuntimeParser<'a> = (UnalignedParser<'a>, Panic);
@@ -144,18 +144,26 @@ fn map_node(
         "sunxi-mmcd: {what} register range is too small: {length:#x} < {minimum_size:#x}"
     );
     let physical = translate_soc_range(fdt, bus_address, length);
-    assert_eq!(
-        physical % syscall::PAGE_SIZE,
-        0,
-        "sunxi-mmcd: {what} physical base is not page-aligned"
-    );
-
-    let mapping = PhysBorrowed::map(physical, length, Prot::RW, MemoryType::DeviceMemory)
-        .unwrap_or_else(|error| panic!("sunxi-mmcd: failed to map {what}: {error}"));
-    // SAFETY: PhysBorrowed maps the validated physical resource with Device
+    let window = mmio_mapping_window(physical, length, syscall::PAGE_SIZE)
+        .unwrap_or_else(|| panic!("sunxi-mmcd: {what} MMIO page envelope overflows"));
+    let mapping = PhysBorrowed::map(
+        window.page_base,
+        window.mapped_len,
+        Prot::RW,
+        MemoryType::DeviceMemory,
+    )
+    .unwrap_or_else(|error| panic!("sunxi-mmcd: failed to map {what}: {error}"));
+    // SAFETY: PhysBorrowed maps the page-aligned physical envelope with Device
     // memory attributes and remains owned by MappedMmio for the wrapper life.
+    // The checked offset selects the exact register base described by the FDT.
+    let register_base = unsafe {
+        mapping
+            .as_ptr()
+            .cast::<u8>()
+            .add(window.offset)
+    };
     let io = unsafe {
-        MmioRegion::new(mapping.as_ptr().cast::<u8>(), length)
+        MmioRegion::new(register_base, length)
             .unwrap_or_else(|| panic!("sunxi-mmcd: {what} mapping returned a null pointer"))
     };
     MappedMmio {
