@@ -5,7 +5,7 @@
 use std::{collections::BTreeMap, process};
 
 use common::{MemoryType, PhysBorrowed, Prot};
-use driver_block::{DiskScheme, TrivialExecutor};
+use driver_block::{DiskScheme, ExecutorTrait, TrivialExecutor};
 use event::{EventFlags, RawEventQueue};
 use fdt::{
     nodes::Node,
@@ -77,7 +77,8 @@ fn require_compatible(node: &RuntimeNode<'_>, compatible: &str, what: &str) {
 
 fn require_available(node: &RuntimeNode<'_>, what: &str) {
     match raw_property(node, "status") {
-        None | Some(b"okay\0") | Some(b"ok\0") => {}
+        None => {}
+        Some(value) if value == b"okay\0" || value == b"ok\0" => {}
         Some(value) => panic!(
             "sunxi-mmcd: {what} is not enabled (status={:?})",
             String::from_utf8_lossy(value)
@@ -167,13 +168,11 @@ fn map_node(
     }
 }
 
-fn validate_mmc0_fdt(fdt: &RuntimeFdt<'_>) -> (RuntimeNode<'_>, RuntimeNode<'_>, RuntimeNode<'_>, u32) {
-    let root = fdt.root();
-    require_compatible(
-        &root.as_node(),
-        "allwinner,sun8i-h3",
-        "root",
-    );
+fn validate_mmc0_fdt<'a>(fdt: &RuntimeFdt<'a>) -> (RuntimeNode<'a>, RuntimeNode<'a>, RuntimeNode<'a>, u32) {
+    let root = fdt
+        .find_node("/")
+        .expect("sunxi-mmcd: runtime FDT has no root node");
+    require_compatible(&root, "allwinner,sun8i-h3", "root");
 
     let mmc = fdt
         .find_node("/soc/mmc@1c0f000")
@@ -321,9 +320,13 @@ fn run_daemon(daemon: daemon::Daemon) -> ! {
     );
 
     // Map and retain all providers for the entire lifetime of the daemon.
-    let mut ccu = map_node(&fdt, &ccu_node, "H3 CCU", ccu_len);
-    let mut pio = map_node(&fdt, &pio_node, "H3 PIO", pio_len);
-    let mmc = map_node(&fdt, &mmc_node, "H3 MMC0", mmc_len);
+    let mut ccu = map_node(&fdt, &ccu_node, "H3 CCU", 0x400);
+    let mut pio = map_node(&fdt, &pio_node, "H3 PIO", 0x400);
+    let mmc = map_node(&fdt, &mmc_node, "H3 MMC0", 0x1000);
+
+    assert!(ccu_len >= 0x400, "sunxi-mmcd: H3 CCU FDT range is undersized");
+    assert!(pio_len >= 0x400, "sunxi-mmcd: H3 PIO FDT range is undersized");
+    assert!(mmc_len >= 0x1000, "sunxi-mmcd: H3 MMC0 FDT range is undersized");
 
     let clock = enable_mmc0(&mut ccu.io, oscillator_hz)
         .expect("sunxi-mmcd: failed to enable MMC0 clocks/reset");
