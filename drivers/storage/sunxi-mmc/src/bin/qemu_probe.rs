@@ -6,7 +6,9 @@
 #![no_std]
 #![no_main]
 
-use core::panic::PanicInfo;
+use core::{arch::global_asm, panic::PanicInfo};
+
+global_asm!(include_str!("entry.S"));
 
 use sunxi_mmc::clock::enable_mmc0;
 use sunxi_mmc::host::MmcHost;
