@@ -1,0 +1,44 @@
+name: H3 sunxi MMC PIO core
+
+on:
+  push:
+    branches:
+      - h3/sunxi-mmc-pio-bringup-20261220
+    paths:
+      - "drivers/storage/sunxi-mmc/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/sunxi-mmc-pio.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "drivers/storage/sunxi-mmc/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/sunxi-mmc-pio.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Formatting and deterministic PIO core tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install rustfmt for the pinned nightly
+        run: rustup component add rustfmt --toolchain nightly-2026-05-24
+
+      - name: Check sunxi MMC formatting
+        run: cargo fmt --check --manifest-path drivers/storage/sunxi-mmc/Cargo.toml
+
+      # These tests execute the same register algorithms against fake MMIO.
+      # They do not claim a live QEMU card transaction or a Redox boot.
+      - name: Run sunxi MMC host tests
+        run: cargo test --locked -p sunxi-mmc
