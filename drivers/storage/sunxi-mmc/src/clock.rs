@@ -74,7 +74,10 @@ impl Mmc0ClockConfig {
 /// Enable the H3 MMC0 bus clock, deassert its reset and select the 24 MHz
 /// oscillator for the module clock. The device tree must already have
 /// identified this CCU window as Allwinner H3 CCU.
-pub fn enable_mmc0(io: &mut impl RegisterIo, parent_hz: u32) -> Result<Mmc0ClockConfig, ClockError> {
+pub fn enable_mmc0(
+    io: &mut impl RegisterIo,
+    parent_hz: u32,
+) -> Result<Mmc0ClockConfig, ClockError> {
     let config = Mmc0ClockConfig::oscillator_24mhz(parent_hz)?;
 
     let bus = io.read32(CCU_BUS_CLOCK_GATING0)?;
@@ -101,8 +104,9 @@ pub fn enable_mmc0(io: &mut impl RegisterIo, parent_hz: u32) -> Result<Mmc0Clock
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::BTreeMap;
+
+    use super::*;
 
     #[derive(Default)]
     struct FakeCcu(BTreeMap<u32, u32>);
