@@ -1,4 +1,10 @@
 TARGET ?= x86_64-unknown-redox
+
+# Keep Init's compile-time board condition in sync with image selection.
+# This also exports command-line BOARD=... assignments to Cargo/rustc.
+ifneq ($(strip $(BOARD)),)
+export BOARD
+endif
 LINKER ?= $(shell redoxer env which $(shell redoxer env printenv LD))
 BUILD_TYPE ?= release
 BUILD_FLAGS ?= --release
@@ -41,10 +47,21 @@ ifeq ($(TARGET),aarch64-unknown-redox)
 	INITFS_BINS += bcm2835-sdhcid
 endif
 
+# The H3 MMC daemon is packaged only for an AArch32 Redox image targeting
+# one of the supported H3 board configurations. The ARM target itself is
+# still gated on completion of the AArch32 userspace toolchain/runtime.
+SUNXI_MMC_CARGO_ARGS =
+ifneq (,$(filter arm%-unknown-redox,$(TARGET)))
+    ifneq (,$(filter orangepi-pc orangepi-one,$(BOARD)))
+        INITFS_BINS += sunxi-mmcd
+        SUNXI_MMC_CARGO_ARGS += -p sunxi-mmc --features sunxi-mmc/redox-driver
+    endif
+endif
+
 # For testing/benchmarking only
 # BASE_BINS += drawbench
 
-INITFS_CARGO_ARGS = $(foreach bin,$(INITFS_BINS),-p $(bin))
+INITFS_CARGO_ARGS = $(foreach bin,$(filter-out sunxi-mmcd,$(INITFS_BINS)),-p $(bin))
 INITFS_DRIVERS_CARGO_ARGS = $(foreach bin,$(INITFS_DRIVERS_BINS),-p $(bin))
 BASE_CARGO_ARGS = $(foreach bin,$(BASE_BINS),-p $(bin))
 DRIVERS_CARGO_ARGS = $(foreach bin,$(DRIVERS_BINS),-p $(bin))
@@ -119,7 +136,7 @@ base:
 	CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_PANIC=abort \
 		$(CARGO) build $(BUILD_FLAGS) \
 		--manifest-path "$(SRC_DIR)/Cargo.toml" \
-		$(INITFS_CARGO_ARGS) $(INITFS_DRIVERS_CARGO_ARGS)
+		$(INITFS_CARGO_ARGS) $(INITFS_DRIVERS_CARGO_ARGS) $(SUNXI_MMC_CARGO_ARGS)
 # Build bootstrap
 	cd "$(SRC_DIR)/bootstrap" && RUSTFLAGS= $(CARGO) rustc $(BUILD_FLAGS) \
 		-- -Ctarget-feature=+crt-static -Clinker="$(LINKER)"

@@ -1,0 +1,5 @@
+[unit]
+description = "Allwinner H3 native SD storage readiness"
+condition_architecture = ["arm"]
+condition_board = ["orangepi-pc", "orangepi-one"]
+requires = ["40_sunxi-mmcd.service"]

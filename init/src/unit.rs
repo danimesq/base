@@ -586,6 +586,8 @@ mod tests {
 
         assert!(errors.is_empty(), "initfs target load errors: {errors:?}");
         assert!(initfs_units.contains(&UnitId("40_drivers.target".into())));
+        assert!(initfs_units.contains(&UnitId("40_sunxi-mmc.target".into())));
+        assert!(initfs_units.contains(&UnitId("40_sunxi-mmcd.service".into())));
         assert!(initfs_units.contains(&UnitId("50_rootfs.service".into())));
         assert!(initfs_units.contains(&runtime_target));
         assert!(initfs_units.contains(&initfs_target));
@@ -601,6 +603,67 @@ mod tests {
         assert!(position("00_runtime.target") < position("40_drivers.target"));
         assert!(position("40_drivers.target") < position("50_rootfs.service"));
         assert!(position("50_rootfs.service") < position("90_initfs.target"));
+    }
+
+    #[test]
+    fn h3_sunxi_mmc_startup_requires_the_daemon_readiness_notification() {
+        let repository_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("Init crate must live directly under the repository root");
+        let initfs_dir = repository_root.join("init.initfs.d");
+        let mut errors = Vec::new();
+
+        let service = Unit::from_file(
+            UnitId("40_sunxi-mmcd.service".into()),
+            &initfs_dir.join("40_sunxi-mmcd.service"),
+            None,
+            &mut errors,
+        )
+        .expect("sunxi-mmcd service must parse");
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(service
+            .info
+            .condition_architecture
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "arm")));
+        assert!(service
+            .info
+            .condition_board
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "orangepi-pc")
+                && values.iter().any(|value| value == "orangepi-one")));
+        match service.kind {
+            UnitKind::Service { service } => {
+                assert_eq!(service.cmd, "sunxi-mmcd");
+                assert!(matches!(service.type_, ServiceType::Notify));
+            }
+            _ => panic!("sunxi-mmcd must be a service"),
+        }
+
+        let storage_target = Unit::from_file(
+            UnitId("40_sunxi-mmc.target".into()),
+            &initfs_dir.join("40_sunxi-mmc.target"),
+            None,
+            &mut errors,
+        )
+        .expect("H3 storage target must parse");
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(storage_target
+            .info
+            .requires
+            .iter()
+            .any(|dependency| dependency.0 == "40_sunxi-mmcd.service"));
+        assert!(storage_target
+            .info
+            .condition_architecture
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "arm")));
+        assert!(storage_target
+            .info
+            .condition_board
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "orangepi-pc")
+                && values.iter().any(|value| value == "orangepi-one")));
     }
 
     #[test]
