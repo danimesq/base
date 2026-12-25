@@ -113,15 +113,18 @@ fn run_display_smoke() -> Result<(), Box<dyn std::error::Error>> {
         thread::sleep(Duration::from_millis(100));
     };
 
-    let mode = connector_info.modes()[0];
+    let mode = connector_info
+        .modes()
+        .iter()
+        .copied()
+        .find(|mode| mode.size() == (1280, 720))
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                "VirtIO-GPU did not advertise the required 1280x720 mode",
+            )
+        })?;
     let (width, height) = mode.size();
-    if (width, height) != (1280, 720) {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            format!("expected deterministic 1280x720 mode, received {width}x{height}"),
-        )
-        .into());
-    }
 
     let encoder = *connector_info
         .encoders()
