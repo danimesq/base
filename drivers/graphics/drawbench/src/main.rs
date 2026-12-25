@@ -161,11 +161,11 @@ fn run_display_smoke() -> Result<(), Box<dyn std::error::Error>> {
         buffer.buffer().pitch()
     ));
 
-    // Keep the VT, framebuffer and scanout alive while the host captures the
-    // QEMU display through QMP. This also avoids racing immediate resource-drop.
-    loop {
-        thread::sleep(Duration::from_secs(60));
-    }
+    // Keep the initfs oneshot pending while CI captures the first scanout.
+    // When this returns, Init is allowed to continue to rootfs and start
+    // Orbital, so the same guest can validate both layers sequentially.
+    thread::sleep(Duration::from_secs(15));
+    Ok(())
 }
 
 fn run_benchmark() {
