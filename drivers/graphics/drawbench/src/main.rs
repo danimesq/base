@@ -68,13 +68,12 @@ fn paint_test_pattern(buffer: &mut CpuBackedBuffer, width: u32, height: u32) {
     const BORDER_SIZE: u32 = 8;
 
     let pitch_pixels = buffer.buffer().pitch() as usize / 4;
-    let pixels = buffer.shadow_buf();
+    let raw_pixels = buffer.shadow_buf();
     assert!(pitch_pixels >= width as usize);
-    assert!(pixels.len() / 4 >= pitch_pixels * height as usize);
-
-    let pixels = unsafe {
-        std::slice::from_raw_parts_mut(pixels.as_mut_ptr().cast::<u32>(), pixels.len() / 4)
-    };
+    assert!(raw_pixels.len() / 4 >= pitch_pixels * height as usize);
+    let pixel_count = raw_pixels.len() / 4;
+    let pixel_ptr = raw_pixels.as_mut_ptr().cast::<u32>();
+    let pixels = unsafe { std::slice::from_raw_parts_mut(pixel_ptr, pixel_count) };
 
     for y in 0..height {
         for x in 0..width {
@@ -116,8 +115,9 @@ fn run_display_smoke() -> Result<(), Box<dyn std::error::Error>> {
     let mode = connector_info.modes()[0];
     let (width, height) = mode.size();
     if (width, height) != (1280, 720) {
-        return Err(format!(
-            "expected deterministic 1280x720 mode, received {width}x{height}"
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("expected deterministic 1280x720 mode, received {width}x{height}"),
         )
         .into());
     }
@@ -125,13 +125,13 @@ fn run_display_smoke() -> Result<(), Box<dyn std::error::Error>> {
     let encoder = *connector_info
         .encoders()
         .first()
-        .ok_or("connected connector has no encoder")?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "connected connector has no encoder"))?;
     let resources = display_handle.resource_handles()?;
     let possible_crtcs = display_handle.get_encoder(encoder)?.possible_crtcs();
     let crtc = *resources
         .filter_crtcs(possible_crtcs)
         .first()
-        .ok_or("connected encoder has no compatible CRTC")?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "connected encoder has no compatible CRTC"))?;
 
     let mut buffer = CpuBackedBuffer::new(
         &display_handle,
