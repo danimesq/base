@@ -172,6 +172,15 @@ install-base: base $(SYSROOT)/bin/redoxfs
 
 ifeq ($(ARMV7_GFX_SMOKE),1)
 	cp "$(SRC_DIR)/drivers/graphics/drawbench/armv7-gfx-smoke.service" "$(BUILD_DIR)/initfs/lib/init.d/50_armv7-gfx-smoke.service"
+	# Make the PCI spawner a real storage readiness barrier for this QEMU
+	# image. The normal production InitFS keeps its asynchronous behaviour.
+	sed -i 's/args = \["--initfs"\]/args = ["--initfs", "--wait-for-storage"]/' "$(BUILD_DIR)/initfs/lib/init.d/40_pcid-spawner-initfs.service"
+	grep -Fq '"--wait-for-storage"' "$(BUILD_DIR)/initfs/lib/init.d/40_pcid-spawner-initfs.service"
+	# Make rootfs mounting depend on the spawner's successful disk-scheme wait.
+	if ! grep -Fq 'requires = ["40_pcid-spawner-initfs.service"]' "$(BUILD_DIR)/initfs/lib/init.d/50_rootfs.service"; then \
+		sed -i '/description = "Rootfs"/a requires = ["40_pcid-spawner-initfs.service"]' "$(BUILD_DIR)/initfs/lib/init.d/50_rootfs.service"; \
+	fi
+	grep -Fq 'requires = ["40_pcid-spawner-initfs.service"]' "$(BUILD_DIR)/initfs/lib/init.d/50_rootfs.service"
 	# UnitStore resolves requires_weak dependencies in reverse order. Put the
 	# rootfs first in the list so drawbench runs before 50_rootfs.service.
 	sed -i 's/requires_weak = \["50_rootfs.service"\]/requires_weak = ["50_rootfs.service", "50_armv7-gfx-smoke.service"]/' "$(BUILD_DIR)/initfs/lib/init.d/90_initfs.target"
