@@ -1,0 +1,12 @@
+[unit]
+description = "Deterministic ARMv7 VirtIO-GPU 2D scanout smoke"
+requires_weak = [
+    "10_inputd.service",
+    "20_graphics.target",
+    "40_pcid-spawner-initfs.service",
+]
+
+[service]
+cmd = "drawbench"
+args = ["--smoke"]
+type = "oneshot_async"
