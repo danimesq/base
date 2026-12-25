@@ -16,6 +16,11 @@ INITFS_BINS = ipcd init logd ramfs randd udsd zerod \
 	acpid fbbootlogd hwd inputd lived \
 	pcid pcid-spawner rtcd vesad
 INITFS_DRIVERS_BINS = nvmed virtio-blkd virtio-gpud
+
+# Optional deterministic 2D scanout test used by ARMv7 QEMU display CI.
+ifeq ($(ARMV7_GFX_SMOKE),1)
+    INITFS_BINS += drawbench
+endif
 BASE_BINS = fbcond getty inputd pcid pcid-spawner redoxerd \
 	audiod dhcpd ptyd netstack nbdd usbctl
 DRIVERS_BINS = e1000d ihdad ihdgd ixgbed rtl8139d rtl8168d \
@@ -164,6 +169,10 @@ install-base: base $(SYSROOT)/bin/redoxfs
 	@mkdir -p "$(BUILD_DIR)/initfs/lib/init.d" "$(BUILD_DIR)/initfs/lib/pcid.d"
 	cp "$(SRC_DIR)/init.initfs.d"/* "$(BUILD_DIR)/initfs/lib/init.d/"
 	cp "$(SRC_DIR)/drivers/initfs.toml" "$(BUILD_DIR)/initfs/lib/pcid.d/initfs.toml"
+
+ifeq ($(ARMV7_GFX_SMOKE),1)
+	cp "$(SRC_DIR)/drivers/graphics/drawbench/armv7-gfx-smoke.service" "$(BUILD_DIR)/initfs/lib/init.d/50_armv7-gfx-smoke.service"
+endif
 # Build initfs
 	$(CARGO_HOST) run --manifest-path "$(SRC_DIR)/initfs/tools/Cargo.toml" --bin redox-initfs-ar -- \
 		"$(BUILD_DIR)/initfs" "$(TARGET_DIR)/bootstrap" -o "$(BUILD_DIR)/initfs.img"
