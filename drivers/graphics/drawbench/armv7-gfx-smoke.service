@@ -9,4 +9,4 @@ requires_weak = [
 [service]
 cmd = "drawbench"
 args = ["--smoke"]
-type = "oneshot_async"
+type = "oneshot"
