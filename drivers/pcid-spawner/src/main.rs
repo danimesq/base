@@ -1,13 +1,49 @@
 use std::fs;
 use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use pcid_interface::config::Config;
 use pcid_interface::PciFunctionHandle;
 
+fn is_pci_mass_storage(class: u8, subclass: u8) -> bool {
+    class == 0x01 && subclass == 0x00
+}
+
+fn is_disk_scheme_name(name: &str) -> bool {
+    name.starts_with("disk.")
+}
+
+/// Wait for at least one registered block scheme after launching a matched
+/// PCI storage daemon. The normal spawner remains asynchronous; this opt-in
+/// mode gives Init a real readiness boundary before mounting the rootfs.
+fn wait_for_disk_scheme(timeout: Duration) -> Result<()> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let found = fs::read_dir("/scheme")
+            .context("failed to enumerate schemes while waiting for PCI storage")?
+            .filter_map(std::result::Result::ok)
+            .any(|entry| is_disk_scheme_name(&entry.file_name().to_string_lossy()));
+
+        if found {
+            log::info!("pcid-spawner: block scheme registered and ready");
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(anyhow!(
+                "timed out waiting for a registered disk.* scheme from the PCI storage driver"
+            ));
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn main() -> Result<()> {
     let mut args = pico_args::Arguments::from_env();
     let initfs = args.contains("--initfs");
+    let wait_for_storage = args.contains("--wait-for-storage");
+    let mut storage_driver_spawned = false;
 
     common::setup_logging(
         "bus",
@@ -70,6 +106,13 @@ fn main() -> Result<()> {
             continue;
         };
 
+        // QEMU's ARMv7 acceptance guest uses a PCI VirtIO block device
+        // (class 01:00). Its scheme must be registered before redoxfs scans
+        // /scheme for the bootloader-provided filesystem UUID.
+        if is_pci_mass_storage(full_device_id.class, full_device_id.subclass) {
+            storage_driver_spawned = true;
+        }
+
         let mut args = driver.command.iter();
 
         let program = args
@@ -96,5 +139,35 @@ fn main() -> Result<()> {
         libredox::call::close(channel_fd as usize).unwrap();
     }
 
+    if wait_for_storage {
+        if !storage_driver_spawned {
+            return Err(anyhow!(
+                "--wait-for-storage was requested but no PCI mass-storage driver matched"
+            ));
+        }
+        wait_for_disk_scheme(Duration::from_secs(60))?;
+    }
+
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_virtio_pci_block_class_only() {
+        assert!(is_pci_mass_storage(0x01, 0x00));
+        assert!(!is_pci_mass_storage(0x03, 0x00));
+        assert!(!is_pci_mass_storage(0x01, 0x06));
+    }
+
+    #[test]
+    fn recognizes_registered_disk_schemes() {
+        assert!(is_disk_scheme_name("disk.pci0"));
+        assert!(is_disk_scheme_name("disk.pci0000:00:04.0"));
+        assert!(!is_disk_scheme_name("gpu"));
+        assert!(!is_disk_scheme_name("input"));
+        assert!(!is_disk_scheme_name("disk"));
+    }
 }
