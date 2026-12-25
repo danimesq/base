@@ -67,14 +67,14 @@ fn paint_test_pattern(buffer: &mut CpuBackedBuffer, width: u32, height: u32) {
     const BORDER: u32 = 0xFF00_0000;
     const BORDER_SIZE: u32 = 8;
 
-    let pitch_pixels = buffer.buffer().pitch() as usize / 4;
+    let pitch_bytes = buffer.buffer().pitch() as usize;
+    let pitch_pixels = pitch_bytes / 4;
     let raw_pixels = buffer.shadow_buf();
-    assert!(pitch_pixels >= width as usize);
-    assert!(raw_pixels.len() / 4 >= pitch_pixels * height as usize);
-    let pixel_count = raw_pixels.len() / 4;
-    let pixel_ptr = raw_pixels.as_mut_ptr().cast::<u32>();
-    let pixels = unsafe { std::slice::from_raw_parts_mut(pixel_ptr, pixel_count) };
+    assert!(pitch_bytes >= width as usize * 4);
+    assert!(raw_pixels.len() >= pitch_bytes * height as usize);
 
+    // Write bytes rather than casting Vec<u8> storage to u32. The allocator's
+    // byte alignment is not a Rust guarantee for u32 access on AArch32.
     for y in 0..height {
         for x in 0..width {
             let value = if x < BORDER_SIZE
@@ -87,7 +87,8 @@ fn paint_test_pattern(buffer: &mut CpuBackedBuffer, width: u32, height: u32) {
                 let bar = ((u64::from(x) * COLORS.len() as u64) / u64::from(width)) as usize;
                 COLORS[bar.min(COLORS.len() - 1)]
             };
-            pixels[y as usize * pitch_pixels + x as usize] = value;
+            let offset = (y as usize * pitch_pixels + x as usize) * 4;
+            raw_pixels[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
         }
     }
 }
