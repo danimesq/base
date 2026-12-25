@@ -172,6 +172,10 @@ install-base: base $(SYSROOT)/bin/redoxfs
 
 ifeq ($(ARMV7_GFX_SMOKE),1)
 	cp "$(SRC_DIR)/drivers/graphics/drawbench/armv7-gfx-smoke.service" "$(BUILD_DIR)/initfs/lib/init.d/50_armv7-gfx-smoke.service"
+	# UnitStore resolves requires_weak dependencies in reverse order. Put the
+	# rootfs first in the list so drawbench runs before 50_rootfs.service.
+	sed -i 's/requires_weak = \["50_rootfs.service"\]/requires_weak = ["50_rootfs.service", "50_armv7-gfx-smoke.service"]/' "$(BUILD_DIR)/initfs/lib/init.d/90_initfs.target"
+	grep -Fq '50_armv7-gfx-smoke.service' "$(BUILD_DIR)/initfs/lib/init.d/90_initfs.target"
 endif
 # Build initfs
 	$(CARGO_HOST) run --manifest-path "$(SRC_DIR)/initfs/tools/Cargo.toml" --bin redox-initfs-ar -- \
