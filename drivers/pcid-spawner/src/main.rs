@@ -7,6 +7,14 @@ use anyhow::{anyhow, Context, Result};
 use pcid_interface::config::Config;
 use pcid_interface::PciFunctionHandle;
 
+fn is_pci_mass_storage(class: u8, subclass: u8) -> bool {
+    class == 0x01 && subclass == 0x00
+}
+
+fn is_disk_scheme_name(name: &str) -> bool {
+    name.starts_with("disk.")
+}
+
 /// Wait for at least one registered block scheme after launching a matched
 /// PCI storage daemon. The normal spawner remains asynchronous; this opt-in
 /// mode gives Init a real readiness boundary before mounting the rootfs.
@@ -16,7 +24,7 @@ fn wait_for_disk_scheme(timeout: Duration) -> Result<()> {
         let found = fs::read_dir("/scheme")
             .context("failed to enumerate schemes while waiting for PCI storage")?
             .filter_map(std::result::Result::ok)
-            .any(|entry| entry.file_name().to_string_lossy().starts_with("disk."));
+            .any(|entry| is_disk_scheme_name(&entry.file_name().to_string_lossy()));
 
         if found {
             log::info!("pcid-spawner: block scheme registered and ready");
@@ -101,7 +109,7 @@ fn main() -> Result<()> {
         // QEMU's ARMv7 acceptance guest uses a PCI VirtIO block device
         // (class 01:00). Its scheme must be registered before redoxfs scans
         // /scheme for the bootloader-provided filesystem UUID.
-        if full_device_id.class == 0x01 && full_device_id.subclass == 0x00 {
+        if is_pci_mass_storage(full_device_id.class, full_device_id.subclass) {
             storage_driver_spawned = true;
         }
 
@@ -141,4 +149,25 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_virtio_pci_block_class_only() {
+        assert!(is_pci_mass_storage(0x01, 0x00));
+        assert!(!is_pci_mass_storage(0x03, 0x00));
+        assert!(!is_pci_mass_storage(0x01, 0x06));
+    }
+
+    #[test]
+    fn recognizes_registered_disk_schemes() {
+        assert!(is_disk_scheme_name("disk.pci0"));
+        assert!(is_disk_scheme_name("disk.pci0000:00:04.0"));
+        assert!(!is_disk_scheme_name("gpu"));
+        assert!(!is_disk_scheme_name("input"));
+        assert!(!is_disk_scheme_name("disk"));
+    }
 }
