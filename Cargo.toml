@@ -61,6 +61,7 @@ members = [
     "drivers/storage/bcm2835-sdhcid",
     "drivers/storage/driver-block",
     "drivers/storage/ided",
+    "drivers/storage/sunxi-mmc",
     "drivers/storage/lived",          # TODO: not really a driver...
     "drivers/storage/nbdd",
     "drivers/storage/nvmed",

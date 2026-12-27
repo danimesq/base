@@ -1,0 +1,46 @@
+[package]
+name = "sunxi-mmc"
+version = "0.1.0"
+edition = "2021"
+description = "Allwinner H3 MMC0 PIO host core and Redox disk daemon"
+license = "MIT"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "sunxi-mmcd"
+path = "src/main.rs"
+required-features = ["redox-driver"]
+
+[[bin]]
+name = "sunxi-mmc-qemu-probe"
+path = "src/bin/qemu_probe.rs"
+required-features = ["qemu-probe"]
+
+[lints]
+workspace = true
+
+[features]
+default = []
+qemu-probe = []
+redox-driver = [
+    "dep:common",
+    "dep:daemon",
+    "dep:driver-block",
+    "dep:fdt",
+    "dep:libredox",
+    "dep:log",
+    "dep:redox_event",
+    "dep:redox_syscall",
+]
+
+[dependencies]
+common = { path = "../../common", optional = true }
+daemon = { path = "../../../daemon", optional = true }
+driver-block = { path = "../driver-block", optional = true }
+fdt = { workspace = true, optional = true }
+libredox = { workspace = true, optional = true }
+log = { workspace = true, optional = true }
+redox_event = { workspace = true, optional = true }
+redox_syscall = { workspace = true, optional = true }

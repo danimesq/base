@@ -7,32 +7,35 @@ use anyhow::{anyhow, Context, Result};
 use pcid_interface::config::Config;
 use pcid_interface::PciFunctionHandle;
 
-fn is_pci_mass_storage(class: u8, subclass: u8) -> bool {
-    class == 0x01 && subclass == 0x00
+fn is_qemu_virtio_blk_device(class: u8, subclass: u8, vendor: u16, device: u16) -> bool {
+    class == 0x01
+        && subclass == 0x00
+        && vendor == 0x1AF4
+        && matches!(device, 0x1001 | 0x1042)
 }
 
-fn is_disk_scheme_name(name: &str) -> bool {
-    name.starts_with("disk.")
+fn is_virtio_blk_scheme_name(name: &str) -> bool {
+    name.starts_with("disk.pci") && name.ends_with("_virtio_blk")
 }
 
-/// Wait for at least one registered block scheme after launching a matched
-/// PCI storage daemon. The normal spawner remains asynchronous; this opt-in
-/// mode gives Init a real readiness boundary before mounting the rootfs.
-fn wait_for_disk_scheme(timeout: Duration) -> Result<()> {
+/// Wait for the scheme published by the QEMU PCI VirtIO block driver.
+/// Matching the concrete scheme name avoids accepting an unrelated disk
+/// (for example a bootloader-provided RAM/virtio-mmio disk) as readiness.
+fn wait_for_virtio_blk_scheme(timeout: Duration) -> Result<()> {
     let deadline = Instant::now() + timeout;
     loop {
         let found = fs::read_dir("/scheme")
-            .context("failed to enumerate schemes while waiting for PCI storage")?
+            .context("failed to enumerate schemes while waiting for PCI VirtIO storage")?
             .filter_map(std::result::Result::ok)
-            .any(|entry| is_disk_scheme_name(&entry.file_name().to_string_lossy()));
+            .any(|entry| is_virtio_blk_scheme_name(&entry.file_name().to_string_lossy()));
 
         if found {
-            log::info!("pcid-spawner: block scheme registered and ready");
+            log::info!("pcid-spawner: PCI VirtIO block scheme registered and ready");
             return Ok(());
         }
         if Instant::now() >= deadline {
             return Err(anyhow!(
-                "timed out waiting for a registered disk.* scheme from the PCI storage driver"
+                "timed out waiting for the PCI VirtIO block scheme"
             ));
         }
         thread::sleep(Duration::from_millis(50));
@@ -109,7 +112,12 @@ fn main() -> Result<()> {
         // QEMU's ARMv7 acceptance guest uses a PCI VirtIO block device
         // (class 01:00). Its scheme must be registered before redoxfs scans
         // /scheme for the bootloader-provided filesystem UUID.
-        if is_pci_mass_storage(full_device_id.class, full_device_id.subclass) {
+        if is_qemu_virtio_blk_device(
+            full_device_id.class,
+            full_device_id.subclass,
+            full_device_id.vendor_id,
+            full_device_id.device_id,
+        ) {
             storage_driver_spawned = true;
         }
 
@@ -145,7 +153,7 @@ fn main() -> Result<()> {
                 "--wait-for-storage was requested but no PCI mass-storage driver matched"
             ));
         }
-        wait_for_disk_scheme(Duration::from_secs(60))?;
+        wait_for_virtio_blk_scheme(Duration::from_secs(60))?;
     }
 
     Ok(())
@@ -156,18 +164,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn recognizes_virtio_pci_block_class_only() {
-        assert!(is_pci_mass_storage(0x01, 0x00));
-        assert!(!is_pci_mass_storage(0x03, 0x00));
-        assert!(!is_pci_mass_storage(0x01, 0x06));
+    fn recognizes_only_qemu_virtio_pci_block_devices() {
+        assert!(is_qemu_virtio_blk_device(0x01, 0x00, 0x1AF4, 0x1001));
+        assert!(is_qemu_virtio_blk_device(0x01, 0x00, 0x1AF4, 0x1042));
+        assert!(!is_qemu_virtio_blk_device(0x03, 0x00, 0x1AF4, 0x1042));
+        assert!(!is_qemu_virtio_blk_device(0x01, 0x06, 0x1AF4, 0x1042));
+        assert!(!is_qemu_virtio_blk_device(0x01, 0x00, 0x1234, 0x1042));
+        assert!(!is_qemu_virtio_blk_device(0x01, 0x00, 0x1AF4, 0x9999));
     }
 
     #[test]
-    fn recognizes_registered_disk_schemes() {
-        assert!(is_disk_scheme_name("disk.pci0"));
-        assert!(is_disk_scheme_name("disk.pci0000:00:04.0"));
-        assert!(!is_disk_scheme_name("gpu"));
-        assert!(!is_disk_scheme_name("input"));
-        assert!(!is_disk_scheme_name("disk"));
+    fn recognizes_only_the_pci_virtio_block_scheme() {
+        assert!(is_virtio_blk_scheme_name("disk.pci0000:00:04.0_virtio_blk"));
+        assert!(!is_virtio_blk_scheme_name("disk.mmc"));
+        assert!(!is_virtio_blk_scheme_name("disk.pci0_ahci"));
+        assert!(!is_virtio_blk_scheme_name("gpu"));
+        assert!(!is_virtio_blk_scheme_name("input"));
     }
 }
