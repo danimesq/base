@@ -621,17 +621,21 @@ mod tests {
         )
         .expect("sunxi-mmcd service must parse");
         assert!(errors.is_empty(), "{errors:?}");
-        assert!(service
-            .info
-            .condition_architecture
-            .as_ref()
-            .is_some_and(|values| values.iter().any(|value| value == "arm")));
-        assert!(service
-            .info
-            .condition_board
-            .as_ref()
-            .is_some_and(|values| values.iter().any(|value| value == "orangepi-pc")
-                && values.iter().any(|value| value == "orangepi-one")));
+        assert!(
+            service
+                .info
+                .condition_architecture
+                .as_ref()
+                .is_some_and(|values| values.iter().any(|value| value == "arm"))
+        );
+        assert!(
+            service
+                .info
+                .condition_board
+                .as_ref()
+                .is_some_and(|values| values.iter().any(|value| value == "orangepi-pc")
+                    && values.iter().any(|value| value == "orangepi-one"))
+        );
         match service.kind {
             UnitKind::Service { service } => {
                 assert_eq!(service.cmd, "sunxi-mmcd");
@@ -648,22 +652,28 @@ mod tests {
         )
         .expect("H3 storage target must parse");
         assert!(errors.is_empty(), "{errors:?}");
-        assert!(storage_target
-            .info
-            .requires
-            .iter()
-            .any(|dependency| dependency.0 == "40_sunxi-mmcd.service"));
-        assert!(storage_target
-            .info
-            .condition_architecture
-            .as_ref()
-            .is_some_and(|values| values.iter().any(|value| value == "arm")));
-        assert!(storage_target
-            .info
-            .condition_board
-            .as_ref()
-            .is_some_and(|values| values.iter().any(|value| value == "orangepi-pc")
-                && values.iter().any(|value| value == "orangepi-one")));
+        assert!(
+            storage_target
+                .info
+                .requires
+                .iter()
+                .any(|dependency| dependency.0 == "40_sunxi-mmcd.service")
+        );
+        assert!(
+            storage_target
+                .info
+                .condition_architecture
+                .as_ref()
+                .is_some_and(|values| values.iter().any(|value| value == "arm"))
+        );
+        assert!(
+            storage_target
+                .info
+                .condition_board
+                .as_ref()
+                .is_some_and(|values| values.iter().any(|value| value == "orangepi-pc")
+                    && values.iter().any(|value| value == "orangepi-one"))
+        );
     }
 
     #[test]
