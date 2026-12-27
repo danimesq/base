@@ -117,11 +117,11 @@ fn run_display_smoke() -> Result<(), Box<dyn std::error::Error>> {
         .modes()
         .iter()
         .copied()
-        .find(|mode| mode.size() == (1280, 720))
+        .find(|mode| mode.size() == (720, 576))
         .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::Unsupported,
-                "VirtIO-GPU did not advertise the required 1280x720 mode",
+                "VirtIO-GPU did not advertise the default 720x576 (576p) mode",
             )
         })?;
     let (width, height) = mode.size();
