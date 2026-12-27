@@ -7,4 +7,5 @@ requires_weak = [
     "40_bcm2835-sdhcid.service",
     "40_hwd.service",
     "40_pcid-spawner-initfs.service",
+    "40_sunxi-mmc.target",
 ]

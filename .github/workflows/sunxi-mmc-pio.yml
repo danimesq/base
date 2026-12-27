@@ -1,0 +1,140 @@
+name: H3 sunxi MMC PIO core
+
+on:
+  push:
+    branches:
+      - h3/sunxi-mmc-pio-bringup-20261220
+    paths:
+      - "drivers/storage/sunxi-mmc/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/sunxi-mmc-pio.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "drivers/storage/sunxi-mmc/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/sunxi-mmc-pio.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Formatting and deterministic PIO core tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install rustfmt for the pinned nightly
+        run: rustup component add rustfmt --toolchain nightly-2026-05-24
+
+      - name: Check sunxi MMC formatting
+        run: cargo fmt --check --manifest-path drivers/storage/sunxi-mmc/Cargo.toml
+
+      # Also compile the optional Disk adapter against the real Redox block API.
+      - name: Check Redox Disk adapter
+        run: cargo check --locked -p sunxi-mmc --features redox-driver
+
+      # These tests execute the same register algorithms against fake MMIO.
+      # They do not claim a live QEMU card transaction or a Redox boot.
+      - name: Run sunxi MMC host tests
+        run: cargo test --locked -p sunxi-mmc
+
+  qemu-pio:
+    name: Real H3 MMIO and SD FIFO transactions in QEMU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install QEMU ARM system emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes qemu-system-arm
+
+      - name: Build the bare-metal ARMv7 PIO probe
+        run: |
+          set -euo pipefail
+          cargo rustc --locked -p sunxi-mmc \
+            --target armv7a-none-eabi \
+            --release \
+            --features qemu-probe \
+            --bin sunxi-mmc-qemu-probe \
+            -Z build-std=core \
+            -Zbuild-std-features=compiler-builtins-mem \
+            -- \
+            -C target-cpu=cortex-a7 \
+            -C panic=abort \
+            -C link-arg=-Tdrivers/storage/sunxi-mmc/qemu-probe.ld
+          test -s target/armv7a-none-eabi/release/sunxi-mmc-qemu-probe
+
+      - name: Create a deterministic SD card image
+        run: |
+          set -euo pipefail
+          mkdir -p build/sunxi-mmc-qemu
+          image=build/sunxi-mmc-qemu/sd.img
+          truncate -s 8M "$image"
+
+          # First MBR partition: type 0xDA, beginning at LBA 2048.
+          printf '\x00\x00\x00\x00\xDA\x00\x00\x00\x00\x08\x00\x00\x00\x20\x00\x00' |
+            dd of="$image" bs=1 seek=446 conv=notrunc status=none
+          printf '\x55\xAA' |
+            dd of="$image" bs=1 seek=510 conv=notrunc status=none
+
+          # A small marker at the first sector of the test partition.
+          printf 'SUNXI-H3-QEMU-PIO-CMD17-PAYLOAD-v1' |
+            dd of="$image" bs=1 seek=$((2048 * 512)) conv=notrunc status=none
+          printf '\xA5' |
+            dd of="$image" bs=1 seek=$((2048 * 512 + 511)) conv=notrunc status=none
+
+      - name: Execute native H3 CMD17 PIO reads
+        run: |
+          set -euo pipefail
+          log=build/sunxi-mmc-qemu/qemu-pio.log
+          set +e
+          timeout --signal=TERM 45s qemu-system-arm \
+            -M orangepi-pc \
+            -m 1G \
+            -nographic \
+            -monitor none \
+            -serial none \
+            -no-reboot \
+            -semihosting-config enable=on,target=native \
+            -drive file=build/sunxi-mmc-qemu/sd.img,if=sd,format=raw \
+            -device loader,file=target/armv7a-none-eabi/release/sunxi-mmc-qemu-probe,cpu-num=0 \
+            -device loader,addr=0x40008000,cpu-num=0 \
+            -d cpu_reset,guest_errors,unimp \
+            -D build/sunxi-mmc-qemu/qemu-debug.log \
+            >"$log" 2>&1
+          qemu_status=$?
+          set -e
+          cat "$log"
+          if [[ $qemu_status -ne 0 ]]; then
+            echo "QEMU probe exited with status $qemu_status" >&2
+            exit "$qemu_status"
+          fi
+          grep -Fq 'SUNXI_MMC_QEMU_PROBE_START' "$log"
+          grep -Fq 'SUNXI_MMC_QEMU_CARD_INITIALIZED' "$log"
+          grep -Fq 'SUNXI_MMC_QEMU_CMD17_MBR_PASS' "$log"
+          grep -Fq 'SUNXI_MMC_QEMU_CMD17_PAYLOAD_PASS' "$log"
+          grep -Fq 'SUNXI_MMC_QEMU_PIO_PASS' "$log"
+
+      - name: Preserve QEMU probe log and SD fixture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sunxi-mmc-h3-qemu-pio-evidence
+          path: |
+            build/sunxi-mmc-qemu/qemu-pio.log
+            build/sunxi-mmc-qemu/qemu-debug.log
+            build/sunxi-mmc-qemu/sd.img
+            target/armv7a-none-eabi/release/sunxi-mmc-qemu-probe
+          if-no-files-found: warn

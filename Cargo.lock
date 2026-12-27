@@ -2435,6 +2435,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sunxi-mmc"
+version = "0.1.0"
+dependencies = [
+ "common",
+ "daemon",
+ "driver-block",
+ "fdt",
+ "libredox 0.2.0",
+ "log",
+ "redox_event",
+ "redox_syscall 0.9.5",
+]
+
+[[package]]
 name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"

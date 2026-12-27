@@ -1,4 +1,10 @@
 TARGET ?= x86_64-unknown-redox
+
+# Keep Init's compile-time board condition in sync with image selection.
+# This also exports command-line BOARD=... assignments to Cargo/rustc.
+ifneq ($(strip $(BOARD)),)
+export BOARD
+endif
 LINKER ?= $(shell redoxer env which $(shell redoxer env printenv LD))
 BUILD_TYPE ?= release
 BUILD_FLAGS ?= --release
@@ -16,6 +22,16 @@ INITFS_BINS = ipcd init logd ramfs randd udsd zerod \
 	acpid fbbootlogd hwd inputd lived \
 	pcid pcid-spawner rtcd vesad
 INITFS_DRIVERS_BINS = nvmed virtio-blkd virtio-gpud
+
+# Optional deterministic display/storage acceptance for QEMU ARMv7 virt.
+# BOARD must be empty: H3/Orange Pi images use the native sunxi-mmcd path.
+ifeq ($(TARGET),armv7-unknown-redox)
+ifeq ($(ARMV7_GFX_SMOKE),1)
+ifeq ($(strip $(BOARD)),)
+    INITFS_BINS += drawbench
+endif
+endif
+endif
 BASE_BINS = fbcond getty inputd pcid pcid-spawner redoxerd \
 	audiod dhcpd ptyd netstack nbdd usbctl
 DRIVERS_BINS = e1000d ihdad ihdgd ixgbed rtl8139d rtl8168d \
@@ -41,10 +57,21 @@ ifeq ($(TARGET),aarch64-unknown-redox)
 	INITFS_BINS += bcm2835-sdhcid
 endif
 
+# The H3 MMC daemon is packaged only for an AArch32 Redox image targeting
+# one of the supported H3 board configurations. The ARM target itself is
+# still gated on completion of the AArch32 userspace toolchain/runtime.
+SUNXI_MMC_CARGO_ARGS =
+ifneq (,$(filter arm%-unknown-redox,$(TARGET)))
+    ifneq (,$(filter orangepi-pc orangepi-one,$(BOARD)))
+        INITFS_BINS += sunxi-mmcd
+        SUNXI_MMC_CARGO_ARGS += -p sunxi-mmc --features sunxi-mmc/redox-driver
+    endif
+endif
+
 # For testing/benchmarking only
 # BASE_BINS += drawbench
 
-INITFS_CARGO_ARGS = $(foreach bin,$(INITFS_BINS),-p $(bin))
+INITFS_CARGO_ARGS = $(foreach bin,$(filter-out sunxi-mmcd,$(INITFS_BINS)),-p $(bin))
 INITFS_DRIVERS_CARGO_ARGS = $(foreach bin,$(INITFS_DRIVERS_BINS),-p $(bin))
 BASE_CARGO_ARGS = $(foreach bin,$(BASE_BINS),-p $(bin))
 DRIVERS_CARGO_ARGS = $(foreach bin,$(DRIVERS_BINS),-p $(bin))
@@ -119,7 +146,7 @@ base:
 	CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_PANIC=abort \
 		$(CARGO) build $(BUILD_FLAGS) \
 		--manifest-path "$(SRC_DIR)/Cargo.toml" \
-		$(INITFS_CARGO_ARGS) $(INITFS_DRIVERS_CARGO_ARGS)
+		$(INITFS_CARGO_ARGS) $(INITFS_DRIVERS_CARGO_ARGS) $(SUNXI_MMC_CARGO_ARGS)
 # Build bootstrap
 	cd "$(SRC_DIR)/bootstrap" && RUSTFLAGS= $(CARGO) rustc $(BUILD_FLAGS) \
 		-- -Ctarget-feature=+crt-static -Clinker="$(LINKER)"
@@ -164,6 +191,25 @@ install-base: base $(SYSROOT)/bin/redoxfs
 	@mkdir -p "$(BUILD_DIR)/initfs/lib/init.d" "$(BUILD_DIR)/initfs/lib/pcid.d"
 	cp "$(SRC_DIR)/init.initfs.d"/* "$(BUILD_DIR)/initfs/lib/init.d/"
 	cp "$(SRC_DIR)/drivers/initfs.toml" "$(BUILD_DIR)/initfs/lib/pcid.d/initfs.toml"
+
+ifeq ($(TARGET),armv7-unknown-redox)
+ifeq ($(ARMV7_GFX_SMOKE),1)
+ifeq ($(strip $(BOARD)),)
+	# The test guest uses a PCI VirtIO block root device. Wait for that exact
+	# storage scheme before redoxfs starts; keep production/H3 images async.
+	cp "$(SRC_DIR)/drivers/graphics/drawbench/armv7-gfx-smoke.service" "$(BUILD_DIR)/initfs/lib/init.d/50_armv7-gfx-smoke.service"
+	sed -i 's/args = \["--initfs"\]/args = ["--initfs", "--wait-for-storage"]/' "$(BUILD_DIR)/initfs/lib/init.d/40_pcid-spawner-initfs.service"
+	grep -Fq '"--wait-for-storage"' "$(BUILD_DIR)/initfs/lib/init.d/40_pcid-spawner-initfs.service"
+	if ! grep -Fq 'requires = ["40_pcid-spawner-initfs.service"]' "$(BUILD_DIR)/initfs/lib/init.d/50_rootfs.service"; then \
+		sed -i '/description = "Rootfs"/a requires = ["40_pcid-spawner-initfs.service"]' "$(BUILD_DIR)/initfs/lib/init.d/50_rootfs.service"; \
+	fi
+	grep -Fq 'requires = ["40_pcid-spawner-initfs.service"]' "$(BUILD_DIR)/initfs/lib/init.d/50_rootfs.service"
+	# Run the display smoke before rootfs transition (UnitStore reverses weak edges).
+	sed -i 's/requires_weak = \["50_rootfs.service"\]/requires_weak = ["50_rootfs.service", "50_armv7-gfx-smoke.service"]/' "$(BUILD_DIR)/initfs/lib/init.d/90_initfs.target"
+	grep -Fq '50_armv7-gfx-smoke.service' "$(BUILD_DIR)/initfs/lib/init.d/90_initfs.target"
+endif
+endif
+endif
 # Build initfs
 	$(CARGO_HOST) run --manifest-path "$(SRC_DIR)/initfs/tools/Cargo.toml" --bin redox-initfs-ar -- \
 		"$(BUILD_DIR)/initfs" "$(TARGET_DIR)/bootstrap" -o "$(BUILD_DIR)/initfs.img"

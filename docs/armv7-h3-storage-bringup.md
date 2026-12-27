@@ -1,6 +1,6 @@
 # 🌈 Allwinner H3 persistent SD storage bring-up
 
-**Status:** staged H3 storage bring-up plan; DMA policy and Init strong-readiness implementation are present, while runtime-DTB handoff, native MMC, persistent rootfs and physical-board validation remain gates, 2026-12-14.  
+**Status:** H3 MMC0 PIO host core, read-only `Disk` adapter and `sunxi-mmcd` daemon source are implemented; the daemon feature builds and 18 host tests pass. Native H3 register execution, ARMv7 Redox userspace startup, InitFS/service wiring, SD-backed rootfs and physical-board validation remain separate gates, 2026-12-20.  
 **Scope:** Orange Pi PC / Allwinner H3 first; do not infer Orange Pi One board support from QEMU.
 
 ## 🌈 What the current boot test proves
@@ -66,6 +66,59 @@ Keep three different kinds of evidence separate:
 
 Physical-board support remains a separate acceptance gate. On the exact Orange Pi model and revision, validate the runtime FDT, CCU/reset/pinctrl configuration, card detection and capacity, native PIO reads, RedoxFS mount from SD, write/readback on a disposable region, and power-cycle persistence. Record board model/revision, SD card, image hash, bootloader/kernel revisions and serial logs. Do not label QEMU success as physical support.
 
+
+## 🌈 2026-12-20: first native PIO core slice
+
+The branch `h3/sunxi-mmc-pio-bringup-20261220` now adds the `sunxi-mmc`
+workspace crate with a host-testable register core:
+
+- checked 32-bit volatile MMIO access with bounds/alignment validation;
+- typed H3 MMC0 host register offsets and PIO/command flags, including the
+  data FIFO at `0x200`;
+- a typed MMC0 CCU setup primitive for the bus gate (`0x060` bit 8), bus reset
+  release (`0x2c0` bit 8) and module clock (`0x088`);
+- an explicit PF0..PF5 pin plan, with a read-only mux validator so callers can
+  verify the active pin state before applying an override;
+- bounded host reset, clock-update, command completion, SD-card initialization,
+  CSD capacity decoding, address translation and one-sector 512-byte PIO reads.
+
+The H3 CCU helper currently selects the 24 MHz oscillator and leaves PLL-based
+high-speed tuning out of scope. The PIO helper only applies a supplied plan;
+it must not be called until the post-fixup runtime FDT pinctrl references and
+board-specific electrical settings have been validated.
+
+**Native daemon source now exists, but hardware execution is still unverified.**
+The `sunxi-mmcd` binary (feature `redox-driver`) now reads
+`/scheme/kernel.dtb`, validates the H3 MMC0/CCU/PIO phandle and electrical
+contract, maps the three MMIO windows as Device memory, enables the MMC0
+CCU/reset path, configures PF0..PF5, initializes an SD card with bounded PIO
+polling, implements the read-only `driver_block::Disk` adapter and prepares a
+`DiskScheme` named `disk.mmc`. It creates/subscribes the event queue and calls
+`daemon.ready()` only after card discovery and scheme setup succeed.
+
+The pin plan now follows the Orange Pi H3 FDT exactly: PF0..PF5 all receive
+`bias-pull-up`, including the clock pin PF2. The PIO register window starts
+at `0x01c20800`, not on a 4 KiB boundary; the mapping helper therefore maps
+the containing page at `0x01c20000` and preserves the `0x800` register offset.
+Dedicated host tests cover this page-envelope calculation and overflow cases.
+The daemon keeps writes disabled (`EOPNOTSUPP`) and does not use DMA/IDMA.
+
+**Verified host gate:** base PR #13 workflow run
+[50647915430](https://github.com/danimesq/base/actions/runs/50647915430)
+passed `cargo fmt --check`, the locked feature build
+(`cargo check --locked -p sunxi-mmc --features redox-driver`) and all
+**18 host tests**. This proves source formatting, host compilation and the
+test-double register path. It does not execute H3 MMIO, enumerate a real QEMU
+SD card from Redox, or prove that a running Redox userspace can launch the
+daemon.
+
+**Still missing:** the base tree has no complete AArch32 Redox userspace target,
+relibc startup or bootstrap path. Consequently this daemon is not yet packaged
+into a runnable H3 InitFS, launched by HWD/Init, or wired as a live strong
+readiness dependency of the H3 rootfs service. Native `disk.mmc` sector reads,
+RedoxFS mounting from the SD partition, write/read-back recovery tests and
+physical persistence remain acceptance gates.
+
 ## 🌈 H3 MMC0 hardware contract
 
 The Orange Pi PC H3 Device Tree describes MMC0 using the Allwinner A20-compatible host block:
@@ -79,13 +132,37 @@ The Orange Pi PC H3 Device Tree describes MMC0 using the Allwinner A20-compatibl
 | Reset | bus MMC0 reset |
 | Pins | PF0..PF5 for the SD bus; board DT owns the actual pinctrl state |
 
-The host register block begins with GCTRL (0x00), CLKCR (0x04), timeout (0x08), bus width (0x0C), block size (0x10), byte count (0x14), command (0x18), argument (0x1C), responses (0x20..0x2C), interrupt mask/status (0x30..0x38), status (0x3C), FIFO threshold (0x40), and data FIFO at 0x100.
+The host register block begins with GCTRL (0x00), CLKCR (0x04), timeout (0x08), bus width (0x0C), block size (0x10), byte count (0x14), command (0x18), argument (0x1C), responses (0x20..0x2C), interrupt mask/status (0x30..0x38), status (0x3C), FIFO threshold (0x40), and data FIFO at 0x200.
 
 References for the register layout and device-tree binding:
 - [Linux sunxi-mmc host driver](https://github.com/torvalds/linux/blob/master/drivers/mmc/host/sunxi-mmc.c)
 - [Linux H3 Device Tree](https://github.com/torvalds/linux/blob/master/arch/arm/boot/dts/allwinner/sun8i-h3.dtsi)
 
 Do not reuse `bcm2835-sdhcid`: the Allwinner block has a different register layout, command engine, clocking model and FIFO. It may reuse the generic `driver-block::Disk` / `DiskScheme` boundary only.
+
+## 🌈 2026-12-20: daemon source and host validation
+
+The implementation now includes `drivers/storage/sunxi-mmc/src/main.rs` and
+the optional `redox-driver` binary target `sunxi-mmcd`. The daemon owns the
+initialization sequence rather than assuming U-Boot left the controller ready:
+runtime FDT validation, provider phandle checks, MMIO mapping, 24 MHz clock and
+reset setup, PF0..PF5 configuration, SD card discovery, read-only block adapter,
+scheme event subscription and readiness notification.
+
+The final `Cargo.lock` pins the daemon's direct `libredox` dependency to
+version `0.2.0`. The CI workflow retains `--locked` for reproducibility.
+The H3 core workflow above passed 18 tests with zero failures.
+
+Do not conflate three distinct storage paths:
+- **Current H3 boot test:** U-Boot reads the SD card, stages RedoxFS into RAM,
+  and the loader hands the RAM-backed image to the kernel.
+- **New daemon host validation:** the production driver code compiles and its
+  host-testable register/card logic passes deterministic test doubles.
+- **Future native storage milestone:** Redox starts `sunxi-mmcd`, reads the
+  SD card through `/scheme/disk.mmc`, then mounts the RedoxFS partition from
+  that scheme after the RAM staging path is no longer used.
+
+Only the third path proves native Redox MMC storage and persistent rootfs.
 
 ## 🌈 Native driver architecture
 
@@ -143,3 +220,22 @@ Do not add an unconditional MMC dependency to the common rootfs service: x86, AA
 8. **Physical board:** validate power-cycle persistence, card removal/reinsert behavior, and board-specific pin/regulator/clock wiring on the exact Orange Pi model.
 
 QEMU success must remain labelled as emulation evidence. It does not prove physical Orange Pi One support or substitute for a power-cycle persistence test.
+
+## 🌈 2026-12-20: QEMU orangepi-pc native MMC0 PIO read proof
+
+The base PR #13 workflow [50664134030](https://github.com/danimesq/base/actions/runs/50664134030) passed both the deterministic host gate and the bare-metal H3 QEMU PIO probe on revision `fb7263ea5a034a13d084f45d9e33ae8ea821869d`.
+
+The probe reuses the production `sunxi_mmc::host::MmcHost` implementation and its real `read_sector` path. It runs on QEMU's `orangepi-pc` H3 model, maps the H3 CCU/PIO/MMC0 registers, configures MMC0 clock and PF pins, then initializes the emulated SD card.
+
+The successful QEMU log contains all required markers:
+
+- `SUNXI_MMC_QEMU_CARD_INITIALIZED`: SD card initialization completed.
+- `SUNXI_MMC_QEMU_CMD17_MBR_PASS`: CMD17 read of LBA 0 returned the expected MBR signature and partition entry.
+- `SUNXI_MMC_QEMU_CMD17_PAYLOAD_PASS`: CMD17 read of LBA 2048 returned the known payload and the end-of-sector sentinel.
+- `SUNXI_MMC_QEMU_PIO_PASS`: the complete probe exited successfully.
+
+The CI fixture places the MBR partition entry at offset 446 and the signature `55 AA` at offsets 510–511. It also stores a known payload at LBA 2048 in an 8 MiB raw SD image. The workflow artifact [sunxi-mmc-h3-qemu-pio-evidence](https://github.com/danimesq/base/actions/runs/50664134030/artifacts/17381850617) preserves the QEMU log, debug log, ELF and SD image.
+
+Two diagnostic defects were found and corrected while bringing up this test: the A32 assembly stub now uses the A32 semihosting trap `SVC #0x123456` rather than Thumb/M-profile `BKPT #0xAB`, and the MBR fixture writes its signature at the standard end-of-sector offset rather than immediately after the partition entry.
+
+**Evidence boundary:** this proves the production MMC host core can initialize the emulated H3 SD controller and perform two correct PIO sector reads in QEMU. It does not prove that `sunxi-mmcd` has been launched by a complete AArch32 Redox userspace, that RedoxFS is mounted from `disk.mmc`, or that a physical Orange Pi PC/One has working SD wiring or power-cycle persistence. Those remain separate gates.
