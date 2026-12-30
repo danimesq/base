@@ -218,11 +218,9 @@ mod tests {
 
     #[test]
     fn terminates_a_child_that_never_announces_readiness() {
-        let error = Daemon::spawn_with_timeout(
-            Command::new("sleep").arg("30"),
-            Duration::from_millis(50),
-        )
-        .unwrap_err();
+        let error =
+            Daemon::spawn_with_timeout(Command::new("sleep").arg("30"), Duration::from_millis(50))
+                .unwrap_err();
 
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         assert!(error.to_string().contains("child cleanup status"));
