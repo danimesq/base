@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fs;
 use std::process::Command;
+use std::time::Duration;
 
 use amlserde::{AmlSerde, AmlSerdeValue};
 use libredox::Fd;
@@ -29,8 +30,7 @@ impl Backend for AcpiBackend {
         // TODO: rather than put it in the namespace, have init pass the acpi handle to hwd, and
         // then pass it to acpid?
 
-        #[allow(deprecated, reason = "we can't yet move this to init")]
-        daemon::Daemon::spawn(Command::new("acpid"));
+        daemon::Daemon::spawn_with_timeout(Command::new("acpid"), Duration::from_secs(30))?;
 
         Ok(Self { rxsdt })
     }
