@@ -1,17 +1,13 @@
-use std::fs;
 use std::process::Command;
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{fs, thread};
 
 use anyhow::{anyhow, Context, Result};
 use pcid_interface::config::Config;
 use pcid_interface::PciFunctionHandle;
 
 fn is_qemu_virtio_blk_device(class: u8, subclass: u8, vendor: u16, device: u16) -> bool {
-    class == 0x01
-        && subclass == 0x00
-        && vendor == 0x1AF4
-        && matches!(device, 0x1001 | 0x1042)
+    class == 0x01 && subclass == 0x00 && vendor == 0x1AF4 && matches!(device, 0x1001 | 0x1042)
 }
 
 fn is_virtio_blk_scheme_name(name: &str) -> bool {
@@ -34,9 +30,7 @@ fn wait_for_virtio_blk_scheme(timeout: Duration) -> Result<()> {
             return Ok(());
         }
         if Instant::now() >= deadline {
-            return Err(anyhow!(
-                "timed out waiting for the PCI VirtIO block scheme"
-            ));
+            return Err(anyhow!("timed out waiting for the PCI VirtIO block scheme"));
         }
         thread::sleep(Duration::from_millis(50));
     }
