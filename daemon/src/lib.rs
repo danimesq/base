@@ -178,9 +178,7 @@ fn wait_for_readiness(read_pipe: &mut io::PipeReader, timeout: Duration) -> io::
 }
 
 /// Kill and reap a child whose readiness protocol failed.
-fn terminate_child(
-    child: &mut std::process::Child,
-) -> io::Result<std::process::ExitStatus> {
+fn terminate_child(child: &mut std::process::Child) -> io::Result<std::process::ExitStatus> {
     if let Ok(Some(status)) = child.try_wait() {
         return Ok(status);
     }
