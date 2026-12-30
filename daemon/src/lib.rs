@@ -215,6 +215,29 @@ mod tests {
         let error = wait_for_readiness(&mut reader, Duration::from_millis(10)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
     }
+
+    #[test]
+    fn terminates_a_child_that_never_announces_readiness() {
+        let error = Daemon::spawn_with_timeout(
+            Command::new("sleep").arg("30"),
+            Duration::from_millis(50),
+        )
+        .unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(error.to_string().contains("child cleanup status"));
+    }
+
+    #[test]
+    fn reports_a_child_spawn_failure() {
+        let error = Daemon::spawn_with_timeout(
+            Command::new("/definitely/not/a/real/redox-daemon"),
+            Duration::from_secs(1),
+        )
+        .unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    }
 }
 
 /// A long running background process that handles requests using schemes.
