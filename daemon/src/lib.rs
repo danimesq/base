@@ -151,8 +151,15 @@ fn wait_for_readiness(read_pipe: &mut io::PipeReader, timeout: Duration) -> io::
             ));
         }
 
-        if descriptor.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
+        if descriptor.revents & (libc::POLLIN | libc::POLLHUP) != 0 {
             return read_pipe.read_exact(&mut notification);
+        }
+
+        if descriptor.revents & libc::POLLERR != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "readiness pipe reported a poll error",
+            ));
         }
 
         return Err(io::Error::new(
