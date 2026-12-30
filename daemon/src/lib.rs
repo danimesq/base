@@ -80,11 +80,16 @@ impl Daemon {
         match wait_for_readiness(&mut read_pipe, timeout) {
             Ok(()) => Ok(()),
             Err(err) => {
-                let status = terminate_child(&mut child);
+                let cleanup = match terminate_child(&mut child) {
+                    Ok(status) => format!("child cleanup status: {status}"),
+                    Err(cleanup_err) => {
+                        format!("failed to terminate/reap child: {cleanup_err}")
+                    }
+                };
                 Err(io::Error::new(
                     err.kind(),
                     format!(
-                        "daemon: {cmd:?} failed to signal readiness within {timeout:?}: {err}; child status after cleanup: {status:?}"
+                        "daemon: {cmd:?} failed to signal readiness within {timeout:?}: {err}; {cleanup}"
                     ),
                 ))
             }
@@ -173,16 +178,15 @@ fn wait_for_readiness(read_pipe: &mut io::PipeReader, timeout: Duration) -> io::
 }
 
 /// Kill and reap a child whose readiness protocol failed.
-fn terminate_child(child: &mut std::process::Child) -> Option<std::process::ExitStatus> {
+fn terminate_child(
+    child: &mut std::process::Child,
+) -> io::Result<std::process::ExitStatus> {
     if let Ok(Some(status)) = child.try_wait() {
-        return Some(status);
+        return Ok(status);
     }
 
-    if child.kill().is_ok() {
-        child.wait().ok()
-    } else {
-        child.try_wait().ok().flatten()
-    }
+    child.kill()?;
+    child.wait()
 }
 
 #[cfg(test)]
