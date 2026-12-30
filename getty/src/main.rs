@@ -228,7 +228,7 @@ fn tty_columns_lines(tty: &mut File) -> Result<(u16, u16), Box<dyn Error>> {
     res
 }
 
-fn daemon(tty: &mut File, clear: bool, contain: bool, stderr: &mut Stderr) {
+fn daemon(tty: &mut File, vt: &str, clear: bool, contain: bool, stderr: &mut Stderr) {
     let (columns, lines) = tty_columns_lines(tty).unwrap_or((DEFAULT_COLS, DEFAULT_LINES));
 
     let (mut master, pty) = getpty(columns, lines);
@@ -351,5 +351,5 @@ pub fn main() {
         ),
     };
 
-    daemon(&mut tty, clear, contain, &mut stderr);
+    daemon(&mut tty, vt, clear, contain, &mut stderr);
 }
