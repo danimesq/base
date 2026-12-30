@@ -15,6 +15,9 @@ pub struct AcpiBackend {
 
 impl Backend for AcpiBackend {
     fn new() -> Result<Self, Box<dyn Error>> {
+        // Only a genuinely absent ACPI scheme permits the legacy-backend fallback.
+        // Once it exists, failures reading tables or starting acpid must reach HWD.
+        fs::metadata("/scheme/kernel.acpi")?;
         let kernel_handle = Fd::open("/scheme/kernel.acpi", libredox::flag::O_CLOEXEC, 0)?;
         let len =
             kernel_handle.call_ro(&mut [], CallFlags::empty(), &[AcpiVerb::ReadRxsdt as u64])?;

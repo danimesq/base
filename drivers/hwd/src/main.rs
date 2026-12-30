@@ -31,11 +31,21 @@ fn daemon(daemon: daemon::Daemon) -> ! {
                     log::info!("using ACPI backend");
                     Box::new(ok)
                 }
-                Err(err) => {
-                    log::debug!("cannot use ACPI backend: {}", err);
-
+                Err(err)
+                    if err
+                        .downcast_ref::<std::io::Error>()
+                        .map(|io_error| io_error.kind() == std::io::ErrorKind::NotFound)
+                        .unwrap_or(false) =>
+                {
+                    log::debug!("ACPI scheme is unavailable: {}", err);
                     log::info!("using legacy backend");
                     Box::new(LegacyBackend)
+                }
+                Err(err) => {
+                    // If an ACPI scheme is present but fails to initialize (including
+                    // an acpid readiness timeout), do not claim HWD is ready via legacy.
+                    log::error!("ACPI backend is present but unusable: {}", err);
+                    process::exit(1);
                 }
             }
         }
