@@ -1,4 +1,5 @@
 use std::process;
+use std::time::Duration;
 
 mod backend;
 use self::backend::{AcpiBackend, Backend, DeviceTreeBackend, LegacyBackend};
@@ -48,8 +49,12 @@ fn daemon(daemon: daemon::Daemon) -> ! {
 
     //TODO: launch pcid based on backend information?
     // Must launch after acpid but before probe calls /scheme/acpi/symbols
-    #[allow(deprecated, reason = "we can't yet move this to init")]
-    daemon::Daemon::spawn(process::Command::new("pcid"));
+    if let Err(err) =
+        daemon::Daemon::spawn_with_timeout(process::Command::new("pcid"), Duration::from_secs(30))
+    {
+        log::error!("failed to start PCI daemon: {err}");
+        process::exit(1);
+    }
 
     // Publish readiness only after the selected hardware backend has
     // completed its discovery pass. Init must not observe HWD as ready while
