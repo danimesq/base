@@ -47,6 +47,7 @@ fn main() -> Result<()> {
     let initfs = args.contains("--initfs");
     let wait_for_storage = args.contains("--wait-for-storage");
     let mut storage_driver_spawned = false;
+    let mut storage_driver_ready = false;
     let mut storage_driver_error = None;
 
     common::setup_logging(
@@ -144,15 +145,20 @@ fn main() -> Result<()> {
         let channel_fd = handle.into_inner_fd();
         command.env("PCID_CLIENT_CHANNEL", channel_fd.to_string());
 
-        if let Err(err) =
-            daemon::Daemon::spawn_with_timeout(command, Duration::from_secs(30))
-        {
-            log::error!(
-                "pcid-spawner: driver for {} failed its readiness handshake: {err}",
-                device_path.display()
-            );
-            if is_storage_device {
-                storage_driver_error = Some(err.to_string());
+        match daemon::Daemon::spawn_with_timeout(command, Duration::from_secs(30)) {
+            Ok(()) => {
+                if is_storage_device {
+                    storage_driver_ready = true;
+                }
+            }
+            Err(err) => {
+                log::error!(
+                    "pcid-spawner: driver for {} failed its readiness handshake: {err}",
+                    device_path.display()
+                );
+                if is_storage_device {
+                    storage_driver_error = Some(err.to_string());
+                }
             }
         }
         libredox::call::close(channel_fd as usize).unwrap();
@@ -164,8 +170,13 @@ fn main() -> Result<()> {
                 "--wait-for-storage was requested but no PCI mass-storage driver matched"
             ));
         }
-        if let Some(error) = storage_driver_error {
-            return Err(anyhow!("PCI VirtIO block driver failed its readiness handshake: {error}"));
+        if !storage_driver_ready {
+            let detail = storage_driver_error
+                .as_deref()
+                .unwrap_or("no matching PCI VirtIO block driver announced readiness");
+            return Err(anyhow!(
+                "PCI VirtIO block driver failed its readiness handshake: {detail}"
+            ));
         }
         wait_for_virtio_blk_scheme(Duration::from_secs(60))?;
     }
