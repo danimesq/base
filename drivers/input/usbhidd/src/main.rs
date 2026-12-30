@@ -89,6 +89,13 @@ fn main() -> Result<()> {
         None => None,
     };
 
+    // Only the opt-in QEMU CLI smoke consumes this marker. It is emitted after
+    // the HID interface is configured, inputd's producer is open, and the
+    // interrupt-IN endpoint has been opened successfully.
+    if env::var_os("ARMV7_CLI_SMOKE_READY").is_some() && endpoint_opt.is_some() {
+        eprintln!("ARMV7_USB_HID_READY device={name}");
+    }
+
     let mut report_buffer = vec![0u8; report_len];
     let report_ty = ReportTy::Input;
     let report_id = 0;

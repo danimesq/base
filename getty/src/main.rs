@@ -228,7 +228,7 @@ fn tty_columns_lines(tty: &mut File) -> Result<(u16, u16), Box<dyn Error>> {
     res
 }
 
-fn daemon(tty: &mut File, clear: bool, contain: bool, stderr: &mut Stderr) {
+fn daemon(tty: &mut File, vt: &str, clear: bool, contain: bool, stderr: &mut Stderr) {
     let (columns, lines) = tty_columns_lines(tty).unwrap_or((DEFAULT_COLS, DEFAULT_LINES));
 
     let (mut master, pty) = getpty(columns, lines);
@@ -302,6 +302,11 @@ fn daemon(tty: &mut File, clear: bool, contain: bool, stderr: &mut Stderr) {
 
         match command.spawn() {
             Ok(mut process) => {
+                // The ARMv7 CLI smoke opts in to an explicit readiness marker.
+                // At this point the TTY and PTY are open and the login child exists.
+                if std::env::var_os("ARMV7_CLI_SMOKE_READY").is_some() {
+                    eprintln!("ARMV7_GETTY_READY tty={vt}");
+                }
                 handle(&mut event_queue, tty, &mut master, &mut process);
             }
             Err(err) => fail(&format!("getty: failed to execute login: {}", err), stderr),
@@ -346,5 +351,5 @@ pub fn main() {
         ),
     };
 
-    daemon(&mut tty, clear, contain, &mut stderr);
+    daemon(&mut tty, vt, clear, contain, &mut stderr);
 }
