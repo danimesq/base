@@ -2,7 +2,9 @@ use std::process;
 use std::time::Duration;
 
 mod backend;
-use self::backend::{AcpiBackend, Backend, DeviceTreeBackend, LegacyBackend};
+use self::backend::{
+    AcpiBackend, AcpiSchemeUnavailable, Backend, DeviceTreeBackend, LegacyBackend,
+};
 
 fn daemon(daemon: daemon::Daemon) -> ! {
     common::setup_logging(
@@ -31,19 +33,14 @@ fn daemon(daemon: daemon::Daemon) -> ! {
                     log::info!("using ACPI backend");
                     Box::new(ok)
                 }
-                Err(err)
-                    if err
-                        .downcast_ref::<std::io::Error>()
-                        .map(|io_error| io_error.kind() == std::io::ErrorKind::NotFound)
-                        .unwrap_or(false) =>
-                {
+                Err(err) if err.downcast_ref::<AcpiSchemeUnavailable>().is_some() => {
                     log::debug!("ACPI scheme is unavailable: {}", err);
                     log::info!("using legacy backend");
                     Box::new(LegacyBackend)
                 }
                 Err(err) => {
-                    // If an ACPI scheme is present but fails to initialize (including
-                    // an acpid readiness timeout), do not claim HWD is ready via legacy.
+                    // A present but unusable ACPI backend must not be hidden by
+                    // the legacy fallback, including a missing acpid executable.
                     log::error!("ACPI backend is present but unusable: {}", err);
                     process::exit(1);
                 }
