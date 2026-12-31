@@ -1,17 +1,13 @@
-use std::fs;
 use std::process::Command;
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{fs, thread};
 
 use anyhow::{anyhow, Context, Result};
 use pcid_interface::config::Config;
 use pcid_interface::PciFunctionHandle;
 
 fn is_qemu_virtio_blk_device(class: u8, subclass: u8, vendor: u16, device: u16) -> bool {
-    class == 0x01
-        && subclass == 0x00
-        && vendor == 0x1AF4
-        && matches!(device, 0x1001 | 0x1042)
+    class == 0x01 && subclass == 0x00 && vendor == 0x1AF4 && matches!(device, 0x1001 | 0x1042)
 }
 
 fn is_virtio_blk_scheme_name(name: &str) -> bool {
@@ -34,9 +30,7 @@ fn wait_for_virtio_blk_scheme(timeout: Duration) -> Result<()> {
             return Ok(());
         }
         if Instant::now() >= deadline {
-            return Err(anyhow!(
-                "timed out waiting for the PCI VirtIO block scheme"
-            ));
+            return Err(anyhow!("timed out waiting for the PCI VirtIO block scheme"));
         }
         thread::sleep(Duration::from_millis(50));
     }
@@ -47,6 +41,8 @@ fn main() -> Result<()> {
     let initfs = args.contains("--initfs");
     let wait_for_storage = args.contains("--wait-for-storage");
     let mut storage_driver_spawned = false;
+    let mut storage_driver_ready = false;
+    let mut storage_driver_error = None;
 
     common::setup_logging(
         "bus",
@@ -112,12 +108,13 @@ fn main() -> Result<()> {
         // QEMU's ARMv7 acceptance guest uses a PCI VirtIO block device
         // (class 01:00). Its scheme must be registered before redoxfs scans
         // /scheme for the bootloader-provided filesystem UUID.
-        if is_qemu_virtio_blk_device(
+        let is_storage_device = is_qemu_virtio_blk_device(
             full_device_id.class,
             full_device_id.subclass,
             full_device_id.vendor_id,
             full_device_id.device_id,
-        ) {
+        );
+        if is_storage_device {
             storage_driver_spawned = true;
         }
 
@@ -142,8 +139,22 @@ fn main() -> Result<()> {
         let channel_fd = handle.into_inner_fd();
         command.env("PCID_CLIENT_CHANNEL", channel_fd.to_string());
 
-        #[allow(deprecated, reason = "we can't yet move this to init")]
-        daemon::Daemon::spawn(command);
+        match daemon::Daemon::spawn_with_timeout(command, Duration::from_secs(30)) {
+            Ok(()) => {
+                if is_storage_device {
+                    storage_driver_ready = true;
+                }
+            }
+            Err(err) => {
+                log::error!(
+                    "pcid-spawner: driver for {} failed its readiness handshake: {err}",
+                    device_path.display()
+                );
+                if is_storage_device {
+                    storage_driver_error = Some(err.to_string());
+                }
+            }
+        }
         libredox::call::close(channel_fd as usize).unwrap();
     }
 
@@ -151,6 +162,14 @@ fn main() -> Result<()> {
         if !storage_driver_spawned {
             return Err(anyhow!(
                 "--wait-for-storage was requested but no PCI mass-storage driver matched"
+            ));
+        }
+        if !storage_driver_ready {
+            let detail = storage_driver_error
+                .as_deref()
+                .unwrap_or("no matching PCI VirtIO block driver announced readiness");
+            return Err(anyhow!(
+                "PCI VirtIO block driver failed its readiness handshake: {detail}"
             ));
         }
         wait_for_virtio_blk_scheme(Duration::from_secs(60))?;

@@ -1,6 +1,7 @@
 use std::error::Error;
-use std::fs;
 use std::process::Command;
+use std::time::Duration;
+use std::{fmt, fs, io};
 
 use amlserde::{AmlSerde, AmlSerdeValue};
 use libredox::Fd;
@@ -8,12 +9,53 @@ use syscall::flag::{AcpiVerb, CallFlags};
 
 use super::Backend;
 
+/// Returned only when the kernel ACPI scheme itself is absent.
+#[derive(Debug)]
+pub struct AcpiSchemeUnavailable(io::Error);
+
+impl fmt::Display for AcpiSchemeUnavailable {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "ACPI scheme /scheme/kernel.acpi is unavailable: {}",
+            self.0
+        )
+    }
+}
+
+impl Error for AcpiSchemeUnavailable {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+/// Preserve the distinction between an absent ACPI scheme and later I/O errors.
+///
+/// In particular, Command::spawn also returns NotFound when the acpid
+/// executable is missing. That must never be interpreted as an absent scheme.
+fn classify_acpi_scheme_metadata_error(error: io::Error) -> Box<dyn Error> {
+    if error.kind() == io::ErrorKind::NotFound {
+        Box::new(AcpiSchemeUnavailable(error))
+    } else {
+        Box::new(error)
+    }
+}
+
+fn ensure_acpi_scheme_available() -> Result<(), Box<dyn Error>> {
+    fs::metadata("/scheme/kernel.acpi")
+        .map(|_| ())
+        .map_err(classify_acpi_scheme_metadata_error)
+}
+
 pub struct AcpiBackend {
     rxsdt: Vec<u8>,
 }
 
 impl Backend for AcpiBackend {
     fn new() -> Result<Self, Box<dyn Error>> {
+        // Only absence of this exact scheme is eligible for the legacy fallback.
+        // Errors opening it, reading tables, or starting acpid remain fatal.
+        ensure_acpi_scheme_available()?;
         let kernel_handle = Fd::open("/scheme/kernel.acpi", libredox::flag::O_CLOEXEC, 0)?;
         let len =
             kernel_handle.call_ro(&mut [], CallFlags::empty(), &[AcpiVerb::ReadRxsdt as u64])?;
@@ -29,8 +71,7 @@ impl Backend for AcpiBackend {
         // TODO: rather than put it in the namespace, have init pass the acpi handle to hwd, and
         // then pass it to acpid?
 
-        #[allow(deprecated, reason = "we can't yet move this to init")]
-        daemon::Daemon::spawn(Command::new("acpid"));
+        daemon::Daemon::spawn_with_timeout(Command::new("acpid"), Duration::from_secs(30))?;
 
         Ok(Self { rxsdt })
     }
@@ -123,5 +164,39 @@ impl Backend for AcpiBackend {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_missing_scheme_metadata_is_eligible_for_legacy_fallback() {
+        let missing_scheme = classify_acpi_scheme_metadata_error(io::Error::new(
+            io::ErrorKind::NotFound,
+            "kernel ACPI scheme is absent",
+        ));
+        assert!(missing_scheme
+            .downcast_ref::<AcpiSchemeUnavailable>()
+            .is_some());
+
+        let denied_scheme = classify_acpi_scheme_metadata_error(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "kernel ACPI scheme cannot be inspected",
+        ));
+        assert!(denied_scheme
+            .downcast_ref::<AcpiSchemeUnavailable>()
+            .is_none());
+
+        // Command::spawn reports a missing acpid binary as a plain NotFound.
+        // It must not acquire the marker reserved for metadata on the ACPI scheme.
+        let missing_acpid = Box::new(io::Error::new(
+            io::ErrorKind::NotFound,
+            "acpid executable is missing",
+        )) as Box<dyn Error>;
+        assert!(missing_acpid
+            .downcast_ref::<AcpiSchemeUnavailable>()
+            .is_none());
     }
 }

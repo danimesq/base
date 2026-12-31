@@ -6,7 +6,7 @@ mod h3;
 mod legacy;
 pub mod runtime_fdt;
 
-pub use self::acpi::AcpiBackend;
+pub use self::acpi::{AcpiBackend, AcpiSchemeUnavailable};
 pub use self::devicetree::DeviceTreeBackend;
 pub use self::legacy::LegacyBackend;
 

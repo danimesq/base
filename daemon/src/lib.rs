@@ -5,6 +5,7 @@ use std::io::{self, PipeWriter, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use libredox::Fd;
 use redox_scheme::Socket;
@@ -63,30 +64,178 @@ impl Daemon {
         self.write_pipe.write_all(&[0]).unwrap();
     }
 
-    /// Executes `Command` as a child process.
-    // FIXME remove once the service spawning of hwd and pcid-spawner is moved to init
-    #[deprecated]
-    pub fn spawn(mut cmd: Command) {
-        let (mut read_pipe, write_pipe) = io::pipe().unwrap();
+    /// Executes a child process and waits for its readiness notification.
+    ///
+    /// The timeout bounds the wait for the child's `daemon.ready()` call.
+    /// If the child exits or does not notify before the deadline, it is
+    /// terminated and the failure is returned to the caller.
+    pub fn spawn_with_timeout(mut cmd: Command, timeout: Duration) -> io::Result<()> {
+        let (mut read_pipe, write_pipe) = io::pipe()?;
 
         unsafe { pass_fd(&mut cmd, "INIT_NOTIFY", write_pipe.as_raw_fd()) };
 
-        if let Err(err) = cmd.spawn() {
-            eprintln!("daemon: failed to execute {cmd:?}: {err}");
-            return;
+        let mut child = cmd.spawn()?;
+        drop(write_pipe);
+
+        match wait_for_readiness(&mut read_pipe, timeout) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                let cleanup = match terminate_child(&mut child) {
+                    Ok(status) => format!("child cleanup status: {status}"),
+                    Err(cleanup_err) => {
+                        format!("failed to terminate/reap child: {cleanup_err}")
+                    }
+                };
+                Err(io::Error::new(
+                    err.kind(),
+                    format!(
+                        "daemon: {cmd:?} failed to signal readiness within {timeout:?}: {err}; {cleanup}"
+                    ),
+                ))
+            }
+        }
+    }
+
+    /// Executes `Command` as a child process using a 60-second readiness timeout.
+    ///
+    /// Prefer `spawn_with_timeout` when the caller needs a different policy
+    /// or wants to handle readiness failures explicitly.
+    // FIXME remove once the service spawning of hwd and pcid-spawner is moved to init
+    #[deprecated]
+    pub fn spawn(cmd: Command) -> io::Result<()> {
+        Self::spawn_with_timeout(cmd, Duration::from_secs(60))
+    }
+}
+
+/// Wait for the one-byte notification written by `Daemon::ready()`.
+///
+/// Polling is supported by Redox's POSIX layer and lets this helper enforce a
+/// deadline without leaving a detached reader thread behind.
+fn wait_for_readiness(read_pipe: &mut io::PipeReader, timeout: Duration) -> io::Result<()> {
+    let started = Instant::now();
+    let mut notification = [0];
+
+    loop {
+        let remaining = timeout.saturating_sub(started.elapsed());
+        let timeout_ms = remaining
+            .as_nanos()
+            .saturating_add(999_999)
+            .checked_div(1_000_000)
+            .unwrap_or(0)
+            .min(i32::MAX as u128) as i32;
+
+        let mut descriptor = libc::pollfd {
+            fd: read_pipe.as_raw_fd(),
+            events: libc::POLLIN | libc::POLLHUP,
+            revents: 0,
+        };
+
+        let result = unsafe { libc::poll(&mut descriptor, 1, timeout_ms) };
+        if result < 0 {
+            let err = io::Error::last_os_error();
+            if err.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(err);
         }
 
-        drop(write_pipe);
-        let mut data = [0];
-        match read_pipe.read_exact(&mut data) {
-            Ok(()) => {}
-            Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => {
-                eprintln!("daemon: {cmd:?} exited without notifying readiness");
+        if result == 0 {
+            if started.elapsed() >= timeout {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "child did not send daemon readiness notification before the deadline",
+                ));
             }
-            Err(err) => {
-                eprintln!("daemon: failed to wait for {cmd:?}: {err}");
-            }
+            continue;
         }
+
+        if descriptor.revents & libc::POLLNVAL != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "readiness pipe became invalid while waiting for the child",
+            ));
+        }
+
+        if descriptor.revents & (libc::POLLIN | libc::POLLHUP) != 0 {
+            return read_pipe.read_exact(&mut notification);
+        }
+
+        if descriptor.revents & libc::POLLERR != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "readiness pipe reported a poll error",
+            ));
+        }
+
+        return Err(io::Error::new(
+            io::ErrorKind::Other,
+            format!(
+                "unexpected poll event while waiting for daemon readiness: 0x{:x}",
+                descriptor.revents
+            ),
+        ));
+    }
+}
+
+/// Kill and reap a child whose readiness protocol failed.
+fn terminate_child(child: &mut std::process::Child) -> io::Result<std::process::ExitStatus> {
+    if let Ok(Some(status)) = child.try_wait() {
+        return Ok(status);
+    }
+
+    child.kill()?;
+    child.wait()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_a_readiness_notification() {
+        let (mut reader, mut writer) = io::pipe().unwrap();
+        writer.write_all(&[0]).unwrap();
+
+        assert!(wait_for_readiness(&mut reader, Duration::from_secs(1)).is_ok());
+    }
+
+    #[test]
+    fn rejects_a_child_that_closes_without_ready() {
+        let (mut reader, writer) = io::pipe().unwrap();
+        drop(writer);
+
+        let error = wait_for_readiness(&mut reader, Duration::from_secs(1)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn times_out_when_the_child_stays_silent() {
+        let (mut reader, _writer) = io::pipe().unwrap();
+
+        let error = wait_for_readiness(&mut reader, Duration::from_millis(10)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn terminates_a_child_that_never_announces_readiness() {
+        let mut command = Command::new("sleep");
+        command.arg("30");
+
+        let error = Daemon::spawn_with_timeout(command, Duration::from_millis(50)).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(error.to_string().contains("child cleanup status"));
+    }
+
+    #[test]
+    fn reports_a_child_spawn_failure() {
+        let error = Daemon::spawn_with_timeout(
+            Command::new("/definitely/not/a/real/redox-daemon"),
+            Duration::from_secs(1),
+        )
+        .unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
     }
 }
 
