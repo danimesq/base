@@ -1,9 +1,7 @@
 use std::error::Error;
-use std::fmt;
-use std::fs;
-use std::io;
 use std::process::Command;
 use std::time::Duration;
+use std::{fmt, fs, io};
 
 use amlserde::{AmlSerde, AmlSerdeValue};
 use libredox::Fd;
