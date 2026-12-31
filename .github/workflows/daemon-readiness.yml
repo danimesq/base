@@ -48,8 +48,10 @@ jobs:
           cargo fmt --check --manifest-path getty/Cargo.toml
           cargo fmt --check --manifest-path drivers/input/usbhidd/Cargo.toml
 
-      - name: Run daemon readiness tests
-        run: cargo test --locked --manifest-path daemon/Cargo.toml
+      - name: Run daemon and HWD host tests
+        run: |
+          cargo test --locked --manifest-path daemon/Cargo.toml
+          cargo test --locked --manifest-path drivers/hwd/Cargo.toml
 
   daemon-redox-target-check:
     name: Daemon x86_64 Redox target check
